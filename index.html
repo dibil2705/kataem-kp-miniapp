@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#000000">
+  <title>Катайся вместе · Красная Поляна</title>
+  <link rel="preload" href="assets/unbounded-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="icon" href="assets/mountain.png">
+  <link rel="stylesheet" href="assets/styles.css">
+  <link rel="stylesheet" href="assets/riders.css">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script defer src="assets/deployment.js"></script>
+  <script defer src="assets/app.js"></script>
+  <script defer src="assets/riders.js"></script>
+</head>
+<body>
+  <main class="app" id="app">
+    <header class="topbar">
+      <button class="back-button" id="back" type="button" aria-label="Назад" hidden>←</button>
+      <div class="brand"><img src="assets/mountain.png" alt="" width="32" height="32">катайся вместе</div>
+      <span class="step-count" id="step-count" hidden>1 / 3</span>
+    </header>
+    <section class="welcome" id="welcome" aria-labelledby="welcome-title">
+      <div class="hero-image" aria-hidden="true"></div>
+      <div class="welcome-content">
+        <h1 id="welcome-title">Найди своих<br>для катания<br>в Красной Поляне</h1>
+        <p class="welcome-description">Горы объединяют</p>
+        <button class="primary welcome-button" id="start" type="button">Создать анкету <span aria-hidden="true">↗</span></button>
+      </div>
+    </section>
+
+    <section class="registration" id="registration" hidden>
+      <div class="progress" role="progressbar" aria-label="Заполнение анкеты" aria-valuemin="0" aria-valuemax="3" aria-valuenow="1">
+        <span></span><span></span><span></span>
+      </div>
+      <form id="form" novalidate>
+        <div class="step" data-step="1">
+          <div class="section-heading"><h1>Создать профиль</h1><p>Расскажи немного о себе.</p></div>
+          <div class="field">
+            <label for="name">Твоё имя</label>
+            <input id="name" name="name" type="text" placeholder="Как тебя зовут?" autocomplete="given-name" maxlength="32" required>
+            <p class="error" id="name-error" hidden></p>
+          </div>
+          <div class="field">
+            <label for="age">Твой возраст</label>
+            <input id="age" name="age" type="number" placeholder="Сколько тебе лет?" inputmode="numeric" min="18" max="99" required>
+            <p class="error" id="age-error" hidden></p>
+          </div>
+          <div class="field about-field">
+            <label for="bio">О себе <span class="optional">Необязательно</span></label>
+            <textarea name="bio" id="bio" maxlength="250" rows="4" placeholder="Например: люблю красные трассы, свежий вельвет и утренние подъёмы."></textarea>
+            <div class="field-meta"><span>Коротко о том, как любишь кататься.</span><span id="bio-count">0 / 250</span></div>
+            <p class="error" id="bio-error" hidden></p>
+          </div>
+        </div>
+
+        <div class="step" data-step="2" hidden>
+          <div class="section-heading"><h1>Твоё катание</h1><p>Найдём тех, с кем тебе будет в кайф.</p></div>
+          <fieldset class="choice-field">
+            <legend>На чём катаешься?</legend>
+            <div class="choices equipment" id="sport-options"></div>
+          </fieldset>
+          <fieldset class="choice-field">
+            <legend>Уровень катания</legend>
+            <div class="choices two-columns" id="level-options"></div>
+          </fieldset>
+          <fieldset class="choice-field">
+            <legend>Любимый курорт</legend>
+            <div class="choices two-columns" id="resort-options"></div>
+          </fieldset>
+          <fieldset class="choice-field">
+            <legend>Как предпочитаешь кататься?</legend>
+            <div class="choices style-choices" id="style-options"></div>
+          </fieldset>
+          <fieldset class="choice-field date-field">
+            <legend>До какого числа катаешься?</legend>
+            <div class="choices date-choices">
+              <button type="button" class="choice date-option" data-offset="0">Сегодня</button>
+              <button type="button" class="choice date-option" data-offset="1">Завтра</button>
+              <button type="button" class="choice date-option" data-offset="7">Через неделю</button>
+            </div>
+            <label class="date-input" for="until"><span>Указать дату</span><input id="until" name="until" type="date" aria-label="Дата окончания катания"></label>
+            <button type="button" class="choice season-button" id="season" aria-pressed="false">До конца сезона <span id="season-date"></span></button>
+            <p class="error" id="date-error" hidden></p>
+          </fieldset>
+        </div>
+
+        <div class="step" data-step="3" hidden>
+          <div class="section-heading"><h1>Фото или видео</h1><p>Добавь фото или видео, по которому тебя узнают на горе.</p></div>
+          <div class="media-area" id="media-area">
+            <input id="media" name="media" type="file" accept="image/jpeg,image/png,image/webp,video/mp4,video/quicktime" hidden>
+            <button class="upload" id="choose-media" type="button">
+              <span class="upload-plus" aria-hidden="true">+</span>
+              <strong>Добавить фото или видео</strong>
+              <small>Фото до 10 МБ · видео до 30 МБ</small>
+            </button>
+            <div class="media-preview" id="media-preview" hidden>
+              <img id="image-preview" alt="Выбранное фото" hidden>
+              <video id="video-preview" controls playsinline muted hidden></video>
+              <button type="button" class="remove-media" id="remove-media" aria-label="Удалить фото или видео">×</button>
+            </div>
+          </div>
+          <p class="error" id="media-error" hidden></p>
+          <p class="media-hint">Можно пропустить и добавить позже.</p>
+          <div class="review">
+            <div class="review-heading"><h2>Твоя анкета</h2><button class="text-button" type="button" id="edit-profile">Изменить</button></div>
+            <div class="review-card" id="review-card"></div>
+          </div>
+        </div>
+
+        <div class="footer">
+          <p class="error submit-error" id="submit-error" role="alert" hidden></p>
+          <button type="submit" id="next" class="primary" disabled>Продолжить <span aria-hidden="true">→</span></button>
+        </div>
+      </form>
+    </section>
+
+    <section id="home" hidden>
+      <div id="view"></div>
+      <div class="dock">
+        <div id="actions" hidden></div>
+        <nav class="tabs" aria-label="Основное меню">
+          <button data-tab="profile">
+            <svg viewBox="0 0 28 28" aria-hidden="true"><circle cx="14" cy="14" r="11.5"/><circle cx="14" cy="10.5" r="4"/><path d="M5.5 21.5a9.5 9.5 0 0 1 17 0"/></svg>
+            Профиль
+          </button>
+          <button data-tab="search">
+            <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M6.5 22 3 8q-.6-2.6 2-3.3l7-1.6"/><rect x="10" y="4" width="15" height="20" rx="3" transform="rotate(12 17 14)"/><path d="m12 17 5-6 2 4 2-1 1 5z"/></svg>
+            Поиск
+          </button>
+          <button data-tab="meetings">
+            <svg class="lift" viewBox="0 0 32 32" aria-hidden="true">
+              <path d="M2 7 30 2M13 5l1 3h4l2-4M16 8v3M5 22v-6a5 5 0 0 1 5-5h12a5 5 0 0 1 5 5v6M4 23h24M11 23l-1 5m5-5-1 5m6-5-1 5m5-5-1 5"/>
+              <g fill="currentColor" stroke="none"><circle cx="12" cy="16" r="2.4"/><circle cx="21" cy="16" r="2.4"/><rect x="8.5" y="19" width="7" height="4" rx="2"/><rect x="17.5" y="19" width="7" height="4" rx="2"/></g>
+            </svg>
+            <span class="new-response" hidden aria-label="Новый отклик"></span>
+            Мои встречи
+          </button>
+        </nav>
+      </div>
+      <p class="toast" role="status" id="toast" hidden></p>
+      <dialog id="sheet" aria-labelledby="sheet-title">
+        <div class="sheet-header"><h2 id="sheet-title"></h2><button aria-label="Закрыть" id="close-sheet">×</button></div>
+        <div id="sheet-body"></div>
+      </dialog>
+    </section>
+  </main>
+</body>
+</html>

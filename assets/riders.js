@@ -1,0 +1,435 @@
+let home;
+let tab = "search";
+let meetingSection = "matches";
+let preview;
+let loading = false;
+let toastTimer;
+let mediaRequests = new AbortController();
+const mediaLinks = [];
+const view = $("view");
+const actions = $("actions");
+const sheet = $("sheet");
+
+const paths = {
+  pin: "M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
+  level: "M4 20v-4m5 4v-8m5 8V8m5 12V4",
+  ski: "M5 19 14 4q1-2 3-1M10 21l9-15q1-2 3-1M3 9l12 6M2 12l12 6",
+  snow: "M4 15 15 4a3.6 3.6 0 0 1 5 5L9 20a3.6 3.6 0 0 1-5-5M9 10l5 5m-2-8 5 5",
+  peak: "M2 20 10 5l5 9 3-5 5 11H2Zm5-9 3 2 3-2",
+  date: "M4 6q0-2 2-2h12q2 0 2 2v13q0 2-2 2H6q-2 0-2-2ZM8 2v5m8-5v5M4 10h16",
+  edit: "m4 15 12-12 5 5L9 20l-6 1zM14 5l5 5",
+  pass: "M5 5l14 14M5 19 19 5",
+  note: "M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2ZM3 6l9 7 9-7",
+  like: "M12 21C9 18 2 13.5 2 8a5.5 5.5 0 0 1 10-3 5.5 5.5 0 0 1 10 3c0 5.5-7 10-10 13Z",
+  pause: "M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z",
+  arrow: "M5 19 19 5M6 5h13v13",
+};
+
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(svg.namespaceURI, "path");
+  path.setAttribute("d", paths[name]);
+  svg.append(path);
+  return svg;
+}
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  node.className = className;
+  if (text) node.textContent = text;
+  return node;
+}
+
+function button(label, className, callback, symbol) {
+  const node = el("button", className, symbol ? "" : label);
+  node.type = "button";
+  if (symbol) {
+    node.append(icon(symbol));
+    node.setAttribute("aria-label", label);
+    node.title = label;
+  }
+  node.addEventListener("click", callback);
+  return node;
+}
+
+function toast(message) {
+  clearTimeout(toastTimer);
+  $("toast").textContent = message;
+  $("toast").hidden = false;
+  toastTimer = setTimeout(() => { $("toast").hidden = true; }, 3200);
+}
+
+async function requestAPI(route, params = {}) {
+  const response = await fetch(apiUrl(route), {
+    ...params, cache: "no-store", headers: {Authorization: "tma " + initData, ...params.headers}
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    const error = new Error(result.error || "Не удалось обновить данные.");
+    error.status = response.status;
+    throw error;
+  }
+  return result;
+}
+
+async function savePreview(profile, file) {
+  preview = await import("./preview.js");
+  preview.save(profile, file, settings.today);
+}
+
+async function loadAsset(person, signal) {
+  if (previewMode) return person.image;
+  const response = await fetch(apiUrl("media/" + person.public_id), {
+    headers: {Authorization: "tma " + initData}, signal, cache: "no-store"
+  });
+  if (!response.ok) throw new Error("Медиа недоступно");
+  const blob = await response.blob();
+  if (!signal.aborted) return URL.createObjectURL(blob);
+}
+
+function releaseAssets() {
+  mediaRequests.abort();
+  mediaRequests = new AbortController();
+  for (const url of mediaLinks) URL.revokeObjectURL(url);
+  mediaLinks.length = 0;
+}
+
+function portrait(person, small = false) {
+  const frame = el("div", small ? "avatar" : "portrait");
+  if (!person.media || (small && person.media === "video")) {
+    if (small) frame.textContent = person.name[0];
+    else frame.classList.add("scenery");
+    return frame;
+  }
+  const signal = mediaRequests.signal;
+  const video = person.media === "video";
+  const asset = el(video ? "video" : "img", "");
+  if (video) {
+    asset.controls = true;
+    asset.playsInline = true;
+    asset.muted = true;
+  } else asset.alt = person.name;
+  const fallback = () => {
+    if (signal.aborted) return;
+    if (small) frame.textContent = person.name[0];
+    else frame.classList.add("scenery");
+    asset.remove();
+  };
+  asset.onerror = fallback;
+  loadAsset(person, signal).then(url => {
+    if (!url || signal.aborted) return;
+    if (!previewMode) mediaLinks.push(url);
+    asset.src = url;
+    frame.prepend(asset);
+  }).catch(fallback);
+  return frame;
+}
+
+function showSheet(title, ...children) {
+  $("sheet-title").textContent = title;
+  $("sheet-body").replaceChildren(...children);
+  if (!sheet.open) sheet.showModal();
+}
+
+function showNote(person) {
+  const field = el("textarea", "note-input");
+  field.maxLength = 250;
+  field.placeholder = "Предложи время и место встречи";
+  field.rows = 4;
+  const error = el("p", "error");
+  const send = button("Отправить отклик", "primary", () => {
+    const note = field.value.trim();
+    if (hasContact(note)) {
+      error.textContent = "Контактами можно обменяться после взаимного отклика.";
+      return;
+    }
+    if (note) act("like", person, { note });
+  });
+  send.disabled = true;
+  field.oninput = () => { send.disabled = !field.value.trim(); error.textContent = ""; };
+  showSheet("Отклик с сообщением", field, error, send);
+  field.focus();
+}
+
+function safetyMenu(person) {
+  const reasons = {spam: "Спам", fake: "Поддельная анкета", bad: "Неприемлемое поведение", other: "Другое"};
+  const report = button("Пожаловаться", "sheet-action", () => {
+    showSheet("Причина жалобы", ...Object.entries(reasons).map(([reason, title]) =>
+      button(title, "sheet-action", () => act("report", person, {reason}))));
+  });
+  const block = button("Заблокировать", "sheet-action danger", () =>
+    showSheet("Заблокировать пользователя?", button("Заблокировать", "primary", () => act("block", person))));
+  showSheet(person.name, report, block);
+}
+
+function chatLink(person, className) {
+  const link = el("a", className);
+  if (previewMode) {
+    link.href = "#";
+    link.onclick = event => {
+      event.preventDefault();
+      toast("В демо используются вымышленные анкеты. Личный чат доступен в Telegram.");
+    };
+  } else {
+    link.href = person.contact;
+    if (person.contact.startsWith("https://t.me/") && telegram?.openTelegramLink) {
+      link.onclick = event => {
+        event.preventDefault();
+        telegram.openTelegramLink(person.contact);
+      };
+    }
+  }
+  return link;
+}
+
+function details(person) {
+  const info = el("div", "rider-info");
+  const title = el("div", "name-row");
+  title.append(el("h1", "rider-name", person.name + ", " + person.age));
+  if (tab === "profile") {
+    title.append(button("Редактировать профиль", "round-button", editOwn, "edit"));
+  }
+  const chips = el("div", "chips");
+  const until = person.season ? "До конца сезона" : "До " + formatDate(person.until);
+  const items = [
+    ["pin", options.resort[person.resort]],
+    [person.sport, person.sport === "ski" ? "Лыжи" : "Сноуборд"],
+    ["level", options.level[person.level] + " уровень"],
+    ["peak", options.style[person.style]], ["date", until]
+  ];
+  for (const [symbol, label] of items) {
+    const chip = el("span", "chip", label);
+    chip.prepend(icon(symbol));
+    chips.append(chip);
+  }
+  info.append(title, chips);
+  if (person.bio) info.append(el("blockquote", "description", person.bio));
+  if (person.note) info.append(el("p", "incoming-note", "«" + person.note + "»"));
+  return info;
+}
+
+function renderCard(person) {
+  const picture = portrait(person);
+  if (tab === "search") {
+    const more = button("•••", "more", () => safetyMenu(person));
+    more.setAttribute("aria-label", "Жалоба или блокировка");
+    picture.append(more);
+  }
+  view.append(picture, details(person));
+  if (tab === "profile") {
+    const {paused, until} = person;
+    const expired = until < home.today;
+    if (paused || expired) view.append(el("p", "profile-status", expired ? "Период катания закончился" : "Анкета на паузе"));
+    actions.append(button(expired ? "Обновить даты" : paused ? "Возобновить поиск" : "Найти компанию", "primary",
+      () => expired ? editOwn() : paused ? act("resume") : openTab("search")));
+    if (!paused && !expired) actions.append(pauseButton());
+  } else if (tab === "search") {
+    actions.append(
+      button("Пропустить", "reaction", () => act("pass", person), "pass"),
+      button("Отклик с сообщением", "reaction", () => showNote(person), "note"),
+      button("Хочу кататься вместе", "reaction positive", () => act("like", person), "like"),
+      pauseButton()
+    );
+  } else {
+    actions.append(button("Отклонить", "reaction", () => act("decline", person)),
+      button("Взаимно", "reaction positive", () => act("accept", person)));
+  }
+}
+
+function pauseButton() {
+  return button("Приостановить поиск", "reaction sleep", () => act("pause"), "pause");
+}
+
+function empty(title, caption, label, callback) {
+  const panel = el("div", "empty");
+  panel.append(icon("peak"), el("h2", "", title), el("p", "", caption), button(label, "choice", callback));
+  view.append(panel);
+}
+
+function standby() {
+  if (home.profile.until < home.today) {
+    empty("Поездка закончилась", "Обнови даты катания, чтобы вернуться в поиск.", "Обновить даты", editOwn);
+  } else if (home.profile.paused) {
+    empty("Поиск на паузе", "Твоя анкета скрыта из поиска.", "Возобновить поиск", () => act("resume"));
+  } else return false;
+  return true;
+}
+
+function renderMeetings() {
+  view.append(el("h1", "meetings-title", "Мои встречи"));
+  const filters = el("div", "filters");
+  const sections = {matches: "Встречи", inbox: "Отклики", sent: "Отправленные"};
+  for (const [key, title] of Object.entries(sections)) {
+    const filter = button(title, "choice", () => { meetingSection = key; renderHome(); });
+    filter.setAttribute("aria-pressed", String(key === meetingSection));
+    if (key === "inbox" && home.incoming) filter.append(el("span", "dot"));
+    filters.append(filter);
+  }
+  view.append(filters);
+  if (meetingSection === "inbox") {
+    if (standby()) return;
+    if (home.incoming) return renderCard(home.incoming);
+    return empty("Пока нет откликов", "Здесь появятся приглашения покататься.", "Обновить", () => openTab("meetings"));
+  }
+  const matched = meetingSection === "matches";
+  const list = matched ? home.matches : home.sent;
+  if (!list.length) {
+    return empty(matched ? "Пока нет встреч" : "Нет отправленных откликов",
+      matched ? "Когда симпатия взаимна, здесь можно открыть чат в Telegram." : "Предложи кому-нибудь покататься вместе.",
+      "Найти компанию", () => openTab("search"));
+  }
+  for (const person of list) {
+    const row = matched ? chatLink(person, "meeting-row") : el("div", "meeting-row");
+    const text = el("div", "meeting-text");
+    text.append(el("strong", "", person.name), el("span", "", options.resort[person.resort]));
+    if (matched) row.append(portrait(person, true));
+    row.append(text);
+    if (matched) {
+      row.append(icon("arrow"));
+      row.setAttribute("aria-label", "Написать в Telegram · " + person.name);
+    } else row.append(el("small", "", "Ждём ответа"));
+    view.append(row);
+  }
+}
+
+function renderHome() {
+  releaseAssets();
+  view.replaceChildren();
+  actions.replaceChildren();
+  document.querySelectorAll("[data-tab]").forEach(node => {
+    node.setAttribute("aria-current", node.dataset.tab === tab ? "page" : "false");
+  });
+  document.querySelector(".new-response").hidden = !home.incoming;
+  if (tab === "profile") renderCard(home.profile);
+  if (tab === "meetings") renderMeetings();
+  if (tab === "search" && !standby()) {
+    if (home.candidate) renderCard(home.candidate);
+    else empty("Ты всех посмотрел", "Пока больше нет подходящих анкет.", "Обновить", () => openTab("search"));
+  }
+  actions.hidden = !actions.childElementCount;
+  $("home").classList.toggle("with-actions", !actions.hidden);
+  window.scrollTo(0, 0);
+}
+
+async function openTab(destination, data) {
+  if (loading) return;
+  step = 0;
+  telegram?.BackButton?.hide();
+  swapScreen("home");
+  loading = true;
+  $("home").setAttribute("aria-busy", "true");
+  try {
+    home = data || (previewMode ? preview.state(settings.today) : await requestAPI("me"));
+    if (!home.registered) return swapScreen("welcome");
+    if (destination === "meetings" && tab !== "meetings") {
+      meetingSection = home.incoming && !home.matches.length ? "inbox" : "matches";
+    }
+    tab = destination;
+    renderHome();
+  } catch {
+    view.replaceChildren();
+    actions.hidden = true;
+    empty("Не удалось загрузить анкеты", "Проверь соединение и открой приложение из Telegram.", "Повторить", () => openTab(destination));
+  } finally {
+    loading = false;
+    $("home").removeAttribute("aria-busy");
+  }
+}
+
+async function act(action, person, extra = {}) {
+  if (loading) return;
+  const payload = {action, target: person?.public_id, ...extra};
+  loading = true;
+  $("home").setAttribute("aria-busy", "true");
+  try {
+    if (previewMode) {
+      preview.act(payload);
+      home = preview.state(settings.today);
+    } else {
+      home = await requestAPI("action", {
+        method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)
+      });
+    }
+    sheet.close();
+    if (action === "resume") tab = "search";
+    if (action === "accept") meetingSection = "matches";
+    renderHome();
+    const match = home.matches.find(item => item.public_id === person?.public_id);
+    if (match) {
+      const link = chatLink(match, "primary");
+      link.textContent = "Написать в Telegram";
+      showSheet("Взаимно!", el("p", "match-message", match.name + " тоже хочет покататься вместе. Договоритесь о встрече в Telegram."), link);
+    } else {
+      const messages = {like: "Отклик отправлен", block: "Пользователь заблокирован", report: "Жалоба принята"};
+      if (messages[action]) toast(messages[action]);
+    }
+  } catch (error) {
+    sheet.close();
+    toast(error.message);
+    if (error.status === 409) {
+      loading = false;
+      await openTab(tab);
+    }
+  } finally {
+    loading = false;
+    $("home").removeAttribute("aria-busy");
+  }
+}
+
+async function editOwn() {
+  if (loading) return;
+  editing = true;
+  removeSavedMedia = false;
+  clearMedia();
+  const person = home.profile;
+  for (const key of ["name", "age", "bio", "sport", "level", "style", "resort"]) {
+    form.elements[key].value = person[key];
+  }
+  seasonSelected = Boolean(person.season && person.until >= home.today);
+  $("until").value = seasonSelected ? "" : person.until;
+  syncDateChoices();
+  updateFieldErrors();
+  showStep(person.until < home.today ? 2 : 1);
+  if (!person.media) return;
+  const isImage = person.media === "photo";
+  $("media-preview").hidden = false;
+  $("choose-media").hidden = true;
+  $("image-preview").hidden = !isImage;
+  $("video-preview").hidden = isImage;
+  try {
+    const url = await loadAsset(person, mediaRequests.signal);
+    if (!url || !editing || media || removeSavedMedia) {
+      if (url && !previewMode) URL.revokeObjectURL(url);
+      return;
+    }
+    if (!previewMode) mediaUrl = url;
+    $(isImage ? "image-preview" : "video-preview").src = url;
+  } catch {
+    setError("media-error", "Не удалось открыть текущее медиа. При сохранении оно останется в анкете.");
+  }
+}
+
+$("close-sheet").onclick = () => sheet.close();
+sheet.onclick = event => { if (event.target === sheet) sheet.close(); };
+document.querySelectorAll("[data-tab]").forEach(node => {
+  node.onclick = () => openTab(node.dataset.tab);
+});
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && !$("home").hidden && !sheet.open && !previewMode) openTab(tab);
+});
+
+async function initialize() {
+  await settingsReady;
+  if (isTelegram) {
+    await openTab("search");
+  } else if (settings.preview && new URLSearchParams(location.search).has("demo")) {
+    await savePreview(null, null);
+    await openTab("search");
+  } else if (!settings.preview) {
+    $("start").textContent = "Открыть в Telegram";
+    $("start").onclick = () => { location.href = "https://t.me/kataem_kp_bot?start=miniapp"; };
+  }
+}
+initialize();
