@@ -73,6 +73,12 @@ button:disabled { cursor: default; }
   flex-direction: column;
   padding-inline: var(--gutter);
 }
+.startup { min-height: calc(100dvh - var(--header-height)); display: grid; align-content: center; justify-items: center; gap: 16px; padding: 24px; text-align: center; color: var(--muted); }
+.startup p { margin: 0; font-size: 15px; }
+.startup .choice { padding-inline: 24px; }
+.startup-spinner { width: 30px; height: 30px; border: 2px solid #303030; border-top-color: white; border-radius: 50%; animation: startup-spin .8s linear infinite; }
+@keyframes startup-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .startup-spinner { animation: none; } }
 .welcome {
   position: relative;
   isolation: isolate;

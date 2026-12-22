@@ -132,7 +132,7 @@ function updateFieldErrors() {
 
 function swapScreen(screen) {
   $("back").hidden = $("step-count").hidden = screen !== "registration";
-  ["welcome", "registration", "home"].forEach((id) => { $(id).hidden = id !== screen; });
+  ["startup", "welcome", "registration", "home"].forEach((id) => { $(id).hidden = id !== screen; });
   window.scrollTo(0, 0);
 }
 
@@ -238,15 +238,16 @@ async function submitProfile() {
   payload.set("profile", JSON.stringify(profile));
   if (media) payload.set("media", media, media.name);
   try {
+    let updatedHome;
     if (previewMode) {
       await savePreview(profile, media);
     } else {
-      await requestAPI(editing ? "profile" : "register", {method: editing ? "PUT" : "POST", body: payload});
+      updatedHome = await requestAPI(editing ? "profile" : "register", {method: editing ? "PUT" : "POST", body: payload});
     }
     const destination = editing ? "profile" : "search";
     editing = false;
     clearMedia();
-    await openTab(destination);
+    await openTab(destination, updatedHome);
     try { telegram?.HapticFeedback?.notificationOccurred("success"); } catch { /* Optional feedback. */ }
   } catch (error) {
     setError("submit-error", error.message || "Не удалось сохранить анкету. Попробуй ещё раз.");
@@ -311,8 +312,12 @@ if (telegram) {
   if (isTelegram && telegram.initDataUnsafe?.user?.first_name) $("name").value = telegram.initDataUnsafe.user.first_name.slice(0, 32);
 }
 
-const settingsReady = fetch(apiUrl("settings")).then((response) => response.json()).then((data) => {
-  settings = data;
-  if (data.options) { options = data.options; renderChoices(); }
+function applySettings(data) {
+  settings = { ...settings, ...data };
+  if (data.options && JSON.stringify(data.options) !== JSON.stringify(options)) { options = data.options; renderChoices(); }
   updateDates();
-}).catch(() => { /* Keep the same form available for a browser preview. */ });
+}
+
+const settingsReady = isTelegram ? Promise.resolve() : fetch(apiUrl("settings"))
+  .then((response) => response.json()).then(applySettings)
+  .catch(() => { /* Keep the same form available for a browser preview. */ });

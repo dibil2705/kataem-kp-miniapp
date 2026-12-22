@@ -4,8 +4,20 @@ let meetingSection = "matches";
 let preview;
 let loading = false;
 let toastTimer;
-let mediaRequests = new AbortController();
-const mediaLinks = [];
+let lastRefresh = 0;
+let refreshController = null;
+const mediaCache = new Map();
+const MEDIA_CACHE_LIMIT = 32;
+const REFRESH_INTERVAL = 20000;
+const lazyPortraits = new Map();
+const portraitObserver = typeof IntersectionObserver === "function" ? new IntersectionObserver(entries => {
+  for (const entry of entries) {
+    if (!entry.isIntersecting) continue;
+    portraitObserver.unobserve(entry.target);
+    lazyPortraits.get(entry.target)?.();
+    lazyPortraits.delete(entry.target);
+  }
+}, {rootMargin: "100px"}) : null;
 const view = $("view");
 const actions = $("actions");
 const sheet = $("sheet");
@@ -79,21 +91,68 @@ async function savePreview(profile, file) {
   preview.save(profile, file, settings.today);
 }
 
-async function loadAsset(person, signal) {
-  if (previewMode) return person.image;
-  const response = await fetch(apiUrl("media/" + person.public_id), {
-    headers: {Authorization: "tma " + initData}, signal, cache: "no-store"
-  });
-  if (!response.ok) throw new Error("Медиа недоступно");
-  const blob = await response.blob();
-  if (!signal.aborted) return URL.createObjectURL(blob);
+function mediaKey(person, thumbnail = false) {
+  return `${person.public_id}:${person.media_version || person.media}:${thumbnail ? "thumb" : "full"}`;
 }
 
-function releaseAssets() {
-  mediaRequests.abort();
-  mediaRequests = new AbortController();
-  for (const url of mediaLinks) URL.revokeObjectURL(url);
-  mediaLinks.length = 0;
+function discardAsset(key) {
+  const entry = mediaCache.get(key);
+  if (!entry) return;
+  mediaCache.delete(key);
+  entry.controller.abort();
+  if (entry.url) URL.revokeObjectURL(entry.url);
+}
+
+function pruneAssets(state) {
+  const allowed = new Set([state.profile, state.candidate, state.incoming, ...(state.matches || [])]
+    .filter(person => person?.media).flatMap(person => [mediaKey(person), mediaKey(person, true)]));
+  for (const key of mediaCache.keys()) {
+    if (!allowed.has(key)) discardAsset(key);
+  }
+}
+
+async function loadAsset(person, thumbnail = false) {
+  if (previewMode) return person.image;
+  const fullKey = mediaKey(person);
+  const key = thumbnail && mediaCache.has(fullKey) ? fullKey : mediaKey(person, thumbnail);
+  let entry = mediaCache.get(key);
+  if (entry) {
+    mediaCache.delete(key);
+    mediaCache.set(key, entry);
+    return entry.promise;
+  }
+  const controller = new AbortController();
+  entry = {controller, url: null, video: person.media === "video"};
+  const query = new URLSearchParams();
+  if (person.media_version) query.set("version", person.media_version);
+  if (thumbnail) query.set("size", "thumb");
+  entry.promise = (async () => {
+    try {
+      const response = await fetch(apiUrl("media/" + person.public_id + "?" + query), {
+        headers: {Authorization: "tma " + initData}, signal: controller.signal, cache: "no-store"
+      });
+      if (!response.ok) throw new Error("Медиа недоступно");
+      const blob = await response.blob();
+      if (controller.signal.aborted) return null;
+      entry.url = URL.createObjectURL(blob);
+      return entry.url;
+    } catch (error) {
+      if (mediaCache.get(key) === entry) discardAsset(key);
+      throw error;
+    }
+  })();
+  mediaCache.set(key, entry);
+  while (mediaCache.size > MEDIA_CACHE_LIMIT) discardAsset(mediaCache.keys().next().value);
+  const videos = [...mediaCache.entries()].filter(([, value]) => value.video);
+  while (videos.length > 2) discardAsset(videos.shift()[0]);
+  return entry.promise;
+}
+
+function warmPhotos() {
+  if (previewMode || !home) return;
+  for (const person of [home.profile, home.candidate, home.incoming]) {
+    if (person?.media === "photo") loadAsset(person).catch(() => {});
+  }
 }
 
 function portrait(person, small = false) {
@@ -103,7 +162,6 @@ function portrait(person, small = false) {
     else frame.classList.add("scenery");
     return frame;
   }
-  const signal = mediaRequests.signal;
   const video = person.media === "video";
   const asset = el(video ? "video" : "img", "");
   if (video) {
@@ -112,18 +170,21 @@ function portrait(person, small = false) {
     asset.muted = true;
   } else asset.alt = person.name;
   const fallback = () => {
-    if (signal.aborted) return;
+    if (!frame.isConnected) return;
     if (small) frame.textContent = person.name[0];
     else frame.classList.add("scenery");
     asset.remove();
   };
   asset.onerror = fallback;
-  loadAsset(person, signal).then(url => {
-    if (!url || signal.aborted) return;
-    if (!previewMode) mediaLinks.push(url);
+  const load = () => loadAsset(person, small).then(url => {
+    if (!url || !frame.isConnected) return;
     asset.src = url;
     frame.prepend(asset);
   }).catch(fallback);
+  if (small && portraitObserver) {
+    lazyPortraits.set(frame, load);
+    portraitObserver.observe(frame);
+  } else load();
   return frame;
 }
 
@@ -295,7 +356,8 @@ function renderMeetings() {
 }
 
 function renderHome() {
-  releaseAssets();
+  portraitObserver?.disconnect();
+  lazyPortraits.clear();
   view.replaceChildren();
   actions.replaceChildren();
   document.querySelectorAll("[data-tab]").forEach(node => {
@@ -311,46 +373,75 @@ function renderHome() {
   actions.hidden = !actions.childElementCount;
   $("home").classList.toggle("with-actions", !actions.hidden);
   window.scrollTo(0, 0);
+  warmPhotos();
+}
+
+function updateHome(data) {
+  if (data.settings) applySettings(data.settings);
+  home = data;
+  lastRefresh = Date.now();
+  pruneAssets(data);
+}
+
+function stopRefresh() {
+  refreshController?.abort();
+  refreshController = null;
+}
+
+async function refreshHome(force = false) {
+  if (previewMode || loading || editing || submitting || refreshController || (!force && Date.now() - lastRefresh < REFRESH_INTERVAL)) return;
+  const controller = new AbortController();
+  refreshController = controller;
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  try {
+    const data = await requestAPI("me", {signal: controller.signal});
+    if (controller.signal.aborted || $("home").hidden || sheet.open) return;
+    const changed = JSON.stringify(data) !== JSON.stringify(home);
+    updateHome(data);
+    if (!home.registered) swapScreen("welcome");
+    else if (changed) renderHome();
+  } catch (error) {
+    if (!controller.signal.aborted && force) toast(error.message || "Не удалось обновить приложение.");
+  } finally {
+    clearTimeout(timeout);
+    if (refreshController === controller) refreshController = null;
+  }
 }
 
 async function openTab(destination, data) {
   if (loading) return;
+  const sameTab = tab === destination && !$("home").hidden;
+  if (previewMode) updateHome(preview.state(settings.today));
+  else if (data) {
+    stopRefresh();
+    updateHome(data);
+  }
+  if (!home?.registered) return swapScreen("welcome");
   step = 0;
   telegram?.BackButton?.hide();
-  swapScreen("home");
-  loading = true;
-  $("home").setAttribute("aria-busy", "true");
-  try {
-    home = data || (previewMode ? preview.state(settings.today) : await requestAPI("me"));
-    if (!home.registered) return swapScreen("welcome");
-    if (destination === "meetings" && tab !== "meetings") {
-      meetingSection = home.incoming && !home.matches.length ? "inbox" : "matches";
-    }
-    tab = destination;
-    renderHome();
-  } catch {
-    view.replaceChildren();
-    actions.hidden = true;
-    empty("Не удалось загрузить анкеты", "Проверь соединение и открой приложение из Telegram.", "Повторить", () => openTab(destination));
-  } finally {
-    loading = false;
-    $("home").removeAttribute("aria-busy");
+  if (destination === "meetings" && tab !== "meetings") {
+    meetingSection = home.incoming && !home.matches.length ? "inbox" : "matches";
   }
+  tab = destination;
+  swapScreen("home");
+  renderHome();
+  if (!data) void refreshHome(sameTab);
 }
 
 async function act(action, person, extra = {}) {
   if (loading) return;
+  stopRefresh();
   const payload = {action, target: person?.public_id, ...extra};
   loading = true;
   $("home").setAttribute("aria-busy", "true");
   try {
     if (previewMode) {
       preview.act(payload);
-      home = preview.state(settings.today);
+      updateHome(preview.state(settings.today));
     } else {
-      home = await requestAPI("action", {
+      updateHome(await requestAPI("action", {
         method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)
-      });
+      }));
     }
     sheet.close();
     if (action === "resume") tab = "search";
@@ -370,7 +461,7 @@ async function act(action, person, extra = {}) {
     toast(error.message);
     if (error.status === 409) {
       loading = false;
-      await openTab(tab);
+      await refreshHome(true);
     }
   } finally {
     loading = false;
@@ -380,6 +471,7 @@ async function act(action, person, extra = {}) {
 
 async function editOwn() {
   if (loading) return;
+  stopRefresh();
   editing = true;
   removeSavedMedia = false;
   clearMedia();
@@ -399,12 +491,10 @@ async function editOwn() {
   $("image-preview").hidden = !isImage;
   $("video-preview").hidden = isImage;
   try {
-    const url = await loadAsset(person, mediaRequests.signal);
+    const url = await loadAsset(person);
     if (!url || !editing || media || removeSavedMedia) {
-      if (url && !previewMode) URL.revokeObjectURL(url);
       return;
     }
-    if (!previewMode) mediaUrl = url;
     $(isImage ? "image-preview" : "video-preview").src = url;
   } catch {
     setError("media-error", "Не удалось открыть текущее медиа. При сохранении оно останется в анкете.");
@@ -417,14 +507,38 @@ document.querySelectorAll("[data-tab]").forEach(node => {
   node.onclick = () => openTab(node.dataset.tab);
 });
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && !$("home").hidden && !sheet.open && !previewMode) openTab(tab);
+  if (!document.hidden && !$("home").hidden && !sheet.open && !previewMode) refreshHome(true);
 });
 
+async function enterTelegramApp() {
+  swapScreen("startup");
+  $("startup-message").textContent = "Загружаем приложение…";
+  $("startup-retry").hidden = true;
+  document.querySelector(".startup-spinner").hidden = false;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  try {
+    const data = await requestAPI("me", {signal: controller.signal});
+    await openTab("search", data);
+  } catch (error) {
+    document.querySelector(".startup-spinner").hidden = true;
+    $("startup-message").textContent = error.status === 401 ? "Открой приложение заново из Telegram." : "Не удалось подключиться к серверу.";
+    $("startup-retry").hidden = false;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+$("startup-retry").onclick = enterTelegramApp;
+
 async function initialize() {
-  await settingsReady;
   if (isTelegram) {
-    await openTab("search");
-  } else if (settings.preview && new URLSearchParams(location.search).has("demo")) {
+    await enterTelegramApp();
+    return;
+  }
+  swapScreen("welcome");
+  await settingsReady;
+  if (settings.preview && new URLSearchParams(location.search).has("demo")) {
     await savePreview(null, null);
     await openTab("search");
   } else if (!settings.preview) {
