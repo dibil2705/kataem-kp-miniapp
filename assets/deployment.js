@@ -1,2 +1,3 @@
 window.MINI_APP_API_BASE = "https://laptop-h74ep3su.tail6d81ee.ts.net/kataem";
-window.MINI_APP_API_FALLBACK = "https://a34868fe3f4ac5.app.lhr.life";
+window.MINI_APP_API_FALLBACK = "https://afd4773089951b.app.lhr.life";
+window.MINI_APP_API_MANIFEST = "https://api.github.com/repos/dibil2705/kataem-kp-miniapp/contents/assets/connection.json?ref=main";

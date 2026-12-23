@@ -87,6 +87,79 @@ async function requestAPI(route, params = {}, base) {
   return result;
 }
 
+function isConnectionError(error) {
+  return error.status == null || error.status >= 500;
+}
+
+async function withDeadline(signal, ms, task) {
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  if (signal?.aborted) cancel();
+  signal?.addEventListener("abort", cancel, {once: true});
+  const timer = setTimeout(cancel, ms);
+  try {
+    return await task(controller.signal);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", cancel);
+  }
+}
+
+async function currentFallback(signal) {
+  if (!window.MINI_APP_API_MANIFEST) return fallbackApiBase;
+  try {
+    const url = new URL(window.MINI_APP_API_MANIFEST);
+    url.searchParams.set("_", Date.now());
+    const record = await withDeadline(signal, 4000, async s => {
+      const response = await fetch(url, {
+        signal: s, cache: "no-store", headers: {Accept: "application/vnd.github.raw+json"}
+      });
+      return response.ok ? response.json() : null;
+    });
+    if (/^https:\/\/[a-z0-9-]+\.app\.lhr\.life$/.test(record?.fallback)) {
+      fallbackApiBase = record.fallback;
+    }
+  } catch { /* The last known endpoint is still available for testing. */ }
+  return fallbackApiBase;
+}
+
+async function connectHome(signal) {
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  if (signal?.aborted) cancel();
+  signal?.addEventListener("abort", cancel, {once: true});
+  const connect = async base => ({
+    base, data: await requestAPI("me", {signal: controller.signal}, base)
+  });
+  const attempts = [connect(primaryApiBase)];
+  if (fallbackApiBase || window.MINI_APP_API_MANIFEST) {
+    attempts.push(currentFallback(controller.signal).then(base => {
+      if (!base || base === primaryApiBase) throw new Error("Резервный адрес недоступен.");
+      return connect(base);
+    }));
+  }
+  try {
+    const {base, data} = await Promise.any(attempts);
+    activeApiBase = base;
+    return data;
+  } catch (error) {
+    throw error.errors?.find(failure => failure.status === 401)
+      || error.errors?.find(failure => failure.status >= 500) || error.errors?.[0] || error;
+  } finally {
+    controller.abort();
+    signal?.removeEventListener("abort", cancel);
+  }
+}
+
+async function readHome(signal) {
+  try {
+    return await withDeadline(signal, 5000, s => requestAPI("me", {signal: s}));
+  } catch (error) {
+    if (signal?.aborted || !isConnectionError(error)) throw error;
+    return connectHome(signal);
+  }
+}
+
 async function savePreview(profile, file) {
   preview = await import("./preview.js");
   preview.save(profile, file, settings.today);
@@ -94,6 +167,33 @@ async function savePreview(profile, file) {
 
 function mediaKey(person, thumbnail = false) {
   return `${person.public_id}:${person.media_version || person.media}:${thumbnail ? "thumb" : "full"}`;
+}
+
+const OWN_PHOTO_CACHE = "kataem-own-photo-v1";
+
+function isOwnPhoto(person) {
+  return person.media === "photo" && person.public_id === home?.profile?.public_id
+    && person.media_version === home.profile.media_version;
+}
+
+function cachedOwnPhoto(person) {
+  if (!isOwnPhoto(person)) return null;
+  try {
+    const stored = JSON.parse(localStorage.getItem(OWN_PHOTO_CACHE));
+    if (stored?.key === mediaKey(person) && /^data:image\/jpeg;base64,/.test(stored.url)) return stored.url;
+  } catch { /* Storage is optional in Telegram WebViews. */ }
+  return null;
+}
+
+function rememberOwnPhoto(person, blob) {
+  if (!isOwnPhoto(person) || blob.size > 128 * 1024 || blob.type !== "image/jpeg") return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    if (!isOwnPhoto(person)) return;
+    try { localStorage.setItem(OWN_PHOTO_CACHE, JSON.stringify({key: mediaKey(person), url: reader.result})); }
+    catch { /* Private browsing or quota. */ }
+  };
+  reader.readAsDataURL(blob);
 }
 
 function discardAsset(key) {
@@ -114,8 +214,10 @@ function pruneAssets(state) {
 
 async function loadAsset(person, thumbnail = false) {
   if (previewMode) return person.image;
+  const saved = cachedOwnPhoto(person);
+  if (saved) return saved;
   const fullKey = mediaKey(person);
-  const key = thumbnail && mediaCache.has(fullKey) ? fullKey : mediaKey(person, thumbnail);
+  const key = thumbnail && mediaCache.get(fullKey)?.url ? fullKey : mediaKey(person, thumbnail);
   let entry = mediaCache.get(key);
   if (entry) {
     mediaCache.delete(key);
@@ -127,14 +229,32 @@ async function loadAsset(person, thumbnail = false) {
   const query = new URLSearchParams();
   if (person.media_version) query.set("version", person.media_version);
   if (thumbnail) query.set("size", "thumb");
+  const route = "media/" + person.public_id + "?" + query;
+  const fetchBlob = async signal => {
+    const response = await fetch(apiUrl(route), {
+      headers: {Authorization: "tma " + initData}, signal, cache: "no-store"
+    });
+    if (!response.ok) {
+      const error = new Error("Медиа недоступно");
+      error.status = response.status;
+      throw error;
+    }
+    return response.blob();
+  };
   entry.promise = (async () => {
     try {
-      const response = await fetch(apiUrl("media/" + person.public_id + "?" + query), {
-        headers: {Authorization: "tma " + initData}, signal: controller.signal, cache: "no-store"
-      });
-      if (!response.ok) throw new Error("Медиа недоступно");
-      const blob = await response.blob();
+      const initialBase = activeApiBase;
+      let blob;
+      try {
+        blob = await withDeadline(controller.signal, entry.video ? 60000 : 12000, fetchBlob);
+      } catch (error) {
+        if (controller.signal.aborted || !isConnectionError(error)) throw error;
+        await withDeadline(controller.signal, 10000, connectHome);
+        if (initialBase === activeApiBase) throw error;
+        blob = await withDeadline(controller.signal, entry.video ? 60000 : 12000, fetchBlob);
+      }
       if (controller.signal.aborted) return null;
+      if (!thumbnail) rememberOwnPhoto(person, blob);
       entry.url = URL.createObjectURL(blob);
       return entry.url;
     } catch (error) {
@@ -151,9 +271,7 @@ async function loadAsset(person, thumbnail = false) {
 
 function warmPhotos() {
   if (previewMode || !home) return;
-  for (const person of [home.profile, home.candidate, home.incoming]) {
-    if (person?.media === "photo") loadAsset(person).catch(() => {});
-  }
+  if (tab !== "profile" && home.profile?.media === "photo") loadAsset(home.profile, true).catch(() => {});
 }
 
 function portrait(person, small = false) {
@@ -177,11 +295,23 @@ function portrait(person, small = false) {
     asset.remove();
   };
   asset.onerror = fallback;
-  const load = () => loadAsset(person, small).then(url => {
+  const display = url => {
     if (!url || !frame.isConnected) return;
     asset.src = url;
     frame.prepend(asset);
-  }).catch(fallback);
+  };
+  const load = async () => {
+    try {
+      if (!small && !video && !previewMode && !cachedOwnPhoto(person)
+        && !mediaCache.get(mediaKey(person))?.url) {
+        try { display(await loadAsset(person, true)); } catch { /* Full image can still succeed. */ }
+        if (!frame.isConnected) return;
+      }
+      display(await loadAsset(person, small));
+    } catch {
+      if (!asset.isConnected) fallback();
+    }
+  };
   if (small && portraitObserver) {
     lazyPortraits.set(frame, load);
     portraitObserver.observe(frame);
@@ -382,6 +512,14 @@ function updateHome(data) {
   home = data;
   lastRefresh = Date.now();
   pruneAssets(data);
+  if (!previewMode) {
+    try {
+      const stored = JSON.parse(localStorage.getItem(OWN_PHOTO_CACHE));
+      if (stored && (!data.profile || data.profile.media !== "photo" || stored.key !== mediaKey(data.profile))) {
+        localStorage.removeItem(OWN_PHOTO_CACHE);
+      }
+    } catch { /* Storage is optional. */ }
+  }
 }
 
 function stopRefresh() {
@@ -395,7 +533,7 @@ async function refreshHome(force = false) {
   refreshController = controller;
   const timeout = setTimeout(() => controller.abort(), 15000);
   try {
-    const data = await requestAPI("me", {signal: controller.signal});
+    const data = await readHome(controller.signal);
     if (controller.signal.aborted || $("home").hidden || sheet.open) return;
     const changed = JSON.stringify(data) !== JSON.stringify(home);
     updateHome(data);
@@ -460,7 +598,7 @@ async function act(action, person, extra = {}) {
   } catch (error) {
     sheet.close();
     toast(error.message);
-    if (error.status === 409) {
+    if (error.status === 409 || isConnectionError(error)) {
       loading = false;
       await refreshHome(true);
     }
@@ -519,22 +657,12 @@ async function enterTelegramApp() {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15000);
   try {
-    const connections = apiBases.map(async base => ({
-      base, data: await requestAPI("me", {signal: controller.signal}, base)
-    }));
-    const {base, data} = await Promise.any(connections);
-    activeApiBase = base;
-    controller.abort();
+    const data = await connectHome(controller.signal);
     await openTab("search", data);
   } catch (error) {
-    if (error instanceof AggregateError) {
-      error = error.errors.find(failure => failure.status === 401)
-        || error.errors.find(failure => failure.status >= 500) || error.errors[0];
-    }
     document.querySelector(".startup-spinner").hidden = true;
     $("startup-message").textContent = error.status === 401 ? "Открой приложение заново из Telegram."
-      : error.status >= 500 ? "Сервер временно недоступен. Попробуй ещё раз."
-      : "Не удалось подключиться к серверу. Проверь интернет и повтори.";
+      : "Сервер временно недоступен. Нажми «Повторить».";
     $("startup-retry").hidden = false;
   } finally {
     clearTimeout(timeout);
