@@ -6,6 +6,7 @@ let loading = false;
 let toastTimer;
 let lastRefresh = 0;
 let refreshController = null;
+let draggingCard = false;
 const mediaCache = new Map();
 const MEDIA_CACHE_LIMIT = 32;
 const REFRESH_INTERVAL = 20000;
@@ -292,7 +293,22 @@ function portrait(person, small = false) {
     asset.controls = true;
     asset.playsInline = true;
     asset.muted = true;
-  } else asset.alt = person.name;
+  } else {
+    asset.alt = person.name;
+    asset.draggable = false;
+    if (!small) {
+      asset.setAttribute("role", "button");
+      asset.setAttribute("aria-label", "Открыть фото " + person.name);
+      asset.tabIndex = 0;
+      asset.onclick = () => showPhoto(person, asset.src);
+      asset.onkeydown = event => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          showPhoto(person, asset.src);
+        }
+      };
+    }
+  }
   const fallback = () => {
     if (!frame.isConnected) return;
     if (small) frame.textContent = person.name[0];
@@ -384,7 +400,7 @@ function chatLink(person, className) {
 function details(person) {
   const info = el("div", "rider-info");
   const title = el("div", "name-row");
-  title.append(el("h1", "rider-name", person.name + ", " + person.age));
+  title.append(el("h2", "rider-name", person.name + ", " + person.age));
   if (tab === "profile") {
     title.append(button("Редактировать профиль", "round-button", editOwn, "edit"));
   }
@@ -413,8 +429,13 @@ function renderCard(person) {
     const more = button("•••", "more", () => safetyMenu(person));
     more.setAttribute("aria-label", "Жалоба или блокировка");
     picture.append(more);
+    const card = el("article", "search-card");
+    card.append(picture, details(person));
+    enableCardSwipe(card, person);
+    view.append(card);
+  } else {
+    view.append(picture, details(person));
   }
-  view.append(picture, details(person));
   if (tab === "profile") {
     const {paused, until} = person;
     const expired = until < home.today;
@@ -426,8 +447,7 @@ function renderCard(person) {
     actions.append(
       button("Пропустить", "reaction", () => act("pass", person), "pass"),
       button("Отклик с сообщением", "reaction", () => showNote(person), "note"),
-      button("Хочу кататься вместе", "reaction positive", () => act("like", person), "like"),
-      pauseButton()
+      button("Хочу кататься вместе", "reaction positive", () => act("like", person), "like")
     );
   } else {
     actions.append(button("Отклонить", "reaction", () => act("decline", person)),
@@ -436,7 +456,105 @@ function renderCard(person) {
 }
 
 function pauseButton() {
-  return button("Приостановить поиск", "reaction sleep", () => act("pause"), "pause");
+  let timer;
+  let held = false;
+  let start;
+  const control = button("Приостановить поиск", "reaction sleep", () => {
+    if (held) { held = false; return; }
+    act("pause");
+  }, "pause");
+  const clear = () => { clearTimeout(timer); timer = null; };
+  control.addEventListener("pointerdown", event => {
+    if (event.button !== 0) return;
+    held = false;
+    start = {x: event.clientX, y: event.clientY};
+    timer = setTimeout(() => {
+      held = true;
+      document.querySelector(".pause-hint")?.remove();
+      const hint = el("p", "pause-hint", "Скрывает твою анкету из поиска до возобновления.");
+      hint.setAttribute("role", "tooltip");
+      document.querySelector(".dock").append(hint);
+      setTimeout(() => hint.remove(), 3000);
+    }, 500);
+  });
+  control.addEventListener("pointermove", event => {
+    if (timer && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) clear();
+  });
+  for (const name of ["pointerup", "pointercancel", "pointerleave"]) control.addEventListener(name, clear);
+  control.addEventListener("contextmenu", event => event.preventDefault());
+  return control;
+}
+
+function enableCardSwipe(card, person) {
+  const mark = el("span", "swipe-mark");
+  mark.hidden = true;
+  card.append(mark);
+  let gesture;
+  let suppressClick = false;
+  const reset = () => {
+    card.classList.remove("is-dragging");
+    card.style.transition = "transform 180ms ease-out";
+    card.style.transform = "";
+    mark.hidden = true;
+    draggingCard = false;
+  };
+  card.addEventListener("pointerdown", event => {
+    if (loading || !event.isPrimary || event.button !== 0
+      || event.target.closest("button, a, video, input, textarea")) return;
+    suppressClick = false;
+    gesture = {id: event.pointerId, x: event.clientX, y: event.clientY, started: performance.now(), dx: 0};
+    card.style.transition = "";
+  });
+  card.addEventListener("pointermove", event => {
+    if (!gesture || event.pointerId !== gesture.id) return;
+    const dx = event.clientX - gesture.x;
+    const dy = event.clientY - gesture.y;
+    if (!draggingCard) {
+      if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { gesture = null; return; }
+      if (Math.abs(dx) < 12 || Math.abs(dx) <= Math.abs(dy)) return;
+      stopRefresh();
+      draggingCard = true;
+      suppressClick = true;
+      card.setPointerCapture(event.pointerId);
+      card.classList.add("is-dragging");
+    }
+    gesture.dx = dx;
+    card.style.transform = `translateX(${dx}px) rotate(${Math.max(-18, Math.min(18, dx / 15))}deg)`;
+    mark.textContent = dx >= 0 ? "❤️ Катаем" : "Пропустить";
+    mark.dataset.direction = dx >= 0 ? "right" : "left";
+    mark.hidden = Math.abs(dx) < 24;
+  });
+  const finish = event => {
+    if (!gesture || event.pointerId !== gesture.id) return;
+    const {dx, started} = gesture;
+    gesture = null;
+    const elapsed = Math.max(1, performance.now() - started);
+    const swipe = event.type === "pointerup" && draggingCard
+      && (Math.abs(dx) >= 92 || (Math.abs(dx) >= 55 && Math.abs(dx) / elapsed > .45));
+    draggingCard = false;
+    if (swipe) void act(dx > 0 ? "like" : "pass", person);
+    else reset();
+    if (suppressClick) setTimeout(() => { suppressClick = false; }, 350);
+  };
+  card.addEventListener("pointerup", finish);
+  card.addEventListener("pointercancel", finish);
+  card.addEventListener("lostpointercapture", event => {
+    if (event.target === card) finish(event);
+  });
+  card.addEventListener("click", event => {
+    if (suppressClick) { event.preventDefault(); event.stopPropagation(); }
+  }, true);
+}
+
+function animateCardExit(action) {
+  if (tab !== "search" || !["like", "pass"].includes(action)) return null;
+  const card = view.querySelector(".search-card");
+  if (!card?.animate || matchMedia("(prefers-reduced-motion: reduce)").matches) return null;
+  const direction = action === "like" ? 1 : -1;
+  return card.animate([
+    {transform: getComputedStyle(card).transform, opacity: 1},
+    {transform: `translateX(${direction * innerWidth * 1.15}px) rotate(${direction * 20}deg)`, opacity: 0}
+  ], {duration: 230, easing: "ease-in", fill: "forwards"});
 }
 
 function empty(title, caption, label, callback) {
@@ -455,7 +573,6 @@ function standby() {
 }
 
 function renderMeetings() {
-  view.append(el("h1", "meetings-title", "Мои встречи"));
   const filters = el("div", "filters");
   const sections = {matches: "Встречи", inbox: "Отклики", sent: "Отправленные"};
   for (const [key, title] of Object.entries(sections)) {
@@ -478,15 +595,19 @@ function renderMeetings() {
       "Найти компанию", () => openTab("search"));
   }
   for (const person of list) {
-    const row = matched ? chatLink(person, "meeting-row") : el("div", "meeting-row");
+    const row = el("div", "meeting-row" + (home.admin ? " has-remove" : ""));
+    const content = matched ? chatLink(person, "meeting-link") : el("div", "meeting-link");
     const text = el("div", "meeting-text");
     text.append(el("strong", "", person.name), el("span", "", options.resort[person.resort]));
-    if (matched) row.append(portrait(person, true));
-    row.append(text);
+    if (matched) content.append(portrait(person, true));
+    content.append(text);
     if (matched) {
-      row.append(icon("arrow"));
-      row.setAttribute("aria-label", "Написать в Telegram · " + person.name);
-    } else row.append(el("small", "", "Ждём ответа"));
+      content.append(icon("arrow"));
+      content.setAttribute("aria-label", "Написать в Telegram · " + person.name);
+    } else content.append(el("small", "", "Ждём ответа"));
+    row.append(content);
+    if (home.admin) row.append(button(matched ? "Удалить встречу с " + person.name : "Отменить отклик для " + person.name,
+      "admin-remove", () => act(matched ? "reset_match" : "reset_sent", person), "pass"));
     view.append(row);
   }
 }
@@ -496,10 +617,14 @@ function renderHome() {
   lazyPortraits.clear();
   view.replaceChildren();
   actions.replaceChildren();
+  document.querySelector(".pause-hint")?.remove();
+  draggingCard = false;
+  actions.classList.toggle("search-actions", tab === "search");
   document.querySelectorAll("[data-tab]").forEach(node => {
     node.setAttribute("aria-current", node.dataset.tab === tab ? "page" : "false");
   });
   document.querySelector(".new-response").hidden = !home.incoming;
+  view.append(el("h1", "meetings-title", {profile: "Мой профиль", search: "Поиск", meetings: "Мои встречи"}[tab]));
   if (tab === "profile") renderCard(home.profile);
   if (tab === "meetings") renderMeetings();
   if (tab === "search" && !standby()) {
@@ -533,13 +658,13 @@ function stopRefresh() {
 }
 
 async function refreshHome(force = false) {
-  if (previewMode || loading || editing || submitting || refreshController || (!force && Date.now() - lastRefresh < REFRESH_INTERVAL)) return;
+  if (previewMode || loading || editing || submitting || draggingCard || photoViewer.open || refreshController || (!force && Date.now() - lastRefresh < REFRESH_INTERVAL)) return;
   const controller = new AbortController();
   refreshController = controller;
   const timeout = setTimeout(() => controller.abort(), 15000);
   try {
     const data = await readHome(controller.signal);
-    if (controller.signal.aborted || $("home").hidden || sheet.open) return;
+    if (controller.signal.aborted || $("home").hidden || sheet.open || photoViewer.open || draggingCard) return;
     const changed = JSON.stringify(data) !== JSON.stringify(home);
     updateHome(data);
     if (!home.registered) swapScreen("welcome");
@@ -578,6 +703,7 @@ async function act(action, person, extra = {}) {
   const payload = {action, target: person?.public_id, ...extra};
   loading = true;
   $("home").setAttribute("aria-busy", "true");
+  const animation = animateCardExit(action);
   try {
     if (previewMode) {
       preview.act(payload);
@@ -587,20 +713,29 @@ async function act(action, person, extra = {}) {
         method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)
       }));
     }
+    if (animation) await animation.finished.catch(() => {});
     sheet.close();
     if (action === "resume") tab = "search";
     if (action === "accept") meetingSection = "matches";
     renderHome();
-    const match = home.matches.find(item => item.public_id === person?.public_id);
+    const match = ["like", "accept"].includes(action) && home.matches.find(item => item.public_id === person?.public_id);
     if (match) {
       const link = chatLink(match, "primary");
       link.textContent = "Написать в Telegram";
       showSheet("Взаимно!", el("p", "match-message", match.name + " тоже хочет покататься вместе. Договоритесь о встрече в Telegram."), link);
     } else {
-      const messages = {like: "Отклик отправлен", block: "Пользователь заблокирован", report: "Жалоба принята"};
+      const messages = {like: "Отклик отправлен", block: "Пользователь заблокирован", report: "Жалоба принята",
+        reset_sent: "Отклик отменён", reset_match: "Встреча удалена"};
       if (messages[action]) toast(messages[action]);
     }
   } catch (error) {
+    animation?.cancel();
+    const card = view.querySelector(".search-card");
+    if (card) {
+      card.style.transform = "";
+      card.classList.remove("is-dragging");
+      card.querySelector(".swipe-mark").hidden = true;
+    }
     sheet.close();
     toast(error.message);
     if (error.status === 409 || isConnectionError(error)) {

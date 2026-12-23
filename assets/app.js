@@ -264,6 +264,10 @@ async function submitProfile() {
 }
 
 function goBack() {
+  if ($("photo-viewer")?.open) {
+    $("photo-viewer").close();
+    return;
+  }
   if (step >= 1 && step <= 3) showStep(step - 1);
 }
 

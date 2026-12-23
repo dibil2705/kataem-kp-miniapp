@@ -3,23 +3,24 @@
 <head>
   <link rel="preconnect" href="https://laptop-h74ep3su.tail6d81ee.ts.net" crossorigin>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#000000">
-  <title>Катайся вместе · Красная Поляна</title>
+  <title>Катаем вместе · Красная Поляна</title>
   <link rel="preload" href="assets/unbounded-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="icon" href="assets/mountain.png">
-  <link rel="stylesheet" href="assets/styles.css?v=81aaef5ad004">
-  <link rel="stylesheet" href="assets/riders.css?v=9a0b034eb897">
+  <link rel="stylesheet" href="assets/styles.css?v=01661b5dbb70">
+  <link rel="stylesheet" href="assets/riders.css?v=97ee8006c620">
   <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
-  <script defer src="assets/deployment.js?v=714e6e9d23f6"></script>
-  <script defer src="assets/app.js?v=ce74e076078c"></script>
-  <script defer src="assets/riders.js?v=4c013fc905ce"></script>
+  <script defer src="assets/deployment.js?v=5244da00de71"></script>
+  <script defer src="assets/app.js?v=7234cccd03a9"></script>
+  <script defer src="assets/photo-viewer.js?v=252552d0f9bd"></script>
+  <script defer src="assets/riders.js?v=487666a5758f"></script>
 </head>
 <body>
   <main class="app" id="app">
     <header class="topbar">
       <button class="back-button" id="back" type="button" aria-label="Назад" hidden>←</button>
-      <div class="brand"><img src="assets/mountain.png" alt="" width="32" height="32">катайся вместе</div>
+      <div class="brand"><img src="assets/mountain.png" alt="" width="32" height="32">Катаем вместе</div>
       <span class="step-count" id="step-count" hidden>1 / 3</span>
     </header>
     <section id="startup" class="startup" role="status">
@@ -149,6 +150,10 @@
       <dialog id="sheet" aria-labelledby="sheet-title">
         <div class="sheet-header"><h2 id="sheet-title"></h2><button aria-label="Закрыть" id="close-sheet">×</button></div>
         <div id="sheet-body"></div>
+      </dialog>
+      <dialog id="photo-viewer" aria-label="Фото анкеты">
+        <div id="photo-stage"><img id="photo-full" alt="" draggable="false"></div>
+        <button type="button" class="photo-close" id="photo-close" aria-label="Закрыть фото">×</button>
       </dialog>
     </section>
   </main>

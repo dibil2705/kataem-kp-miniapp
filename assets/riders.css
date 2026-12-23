@@ -154,11 +154,31 @@
 }
 #home .reaction svg { width: 25px; height: 25px; }
 .reaction.positive { color: black; background: white; border-color: white; flex: 1.5; }
+#actions.search-actions .reaction { flex: 1 1 0; min-width: 0; }
 #home .positive svg { fill: currentColor; }
 .reaction.sleep { flex: 0 0 54px; }
 #home .sleep svg { width: 21px; height: 21px; }
 .reaction:active, .round-button:active, .sheet-action:active { border-color: white; }
-.meetings-title { padding: 15px 0 20px; }
+.meetings-title { padding: 10px 0 15px; }
+.search-card { position: relative; touch-action: pan-y; user-select: none; -webkit-user-select: none; transform-origin: center 70%; }
+.search-card.is-dragging { transition: none; }
+.swipe-mark {
+  position: absolute;
+  top: 24px;
+  left: 20px;
+  z-index: 1;
+  border: 2px solid #fff;
+  border-radius: 12px;
+  padding: 8px 13px;
+  font-size: 15px;
+  font-weight: 750;
+  letter-spacing: .03em;
+  background: #000a;
+  color: #fff;
+  transform: rotate(-10deg);
+  pointer-events: none;
+}
+.swipe-mark[data-direction=left] { left: auto; right: 20px; transform: rotate(10deg); }
 .filters { display: flex; gap: 6px; margin-bottom: 20px; }
 .filters button { padding: 0 10px; gap: 6px; flex: auto; min-height: 39px; font-size: 13px; }
 .filters + .portrait { height: clamp(195px, 29dvh, 300px); }
@@ -171,6 +191,24 @@
   color: white;
   border-bottom: 1px solid #242424;
   padding: 15px 0;
+}
+.meeting-row.has-remove { gap: 10px; }
+.meeting-row > .meeting-link { display: flex; flex: 1; min-width: 0; color: inherit; gap: 15px; align-items: center; }
+.meeting-row .admin-remove { flex: none; width: 36px; height: 36px; border: 1px solid #333; background: transparent; color: var(--muted); border-radius: 50%; display: grid; place-items: center; }
+#home .admin-remove svg { width: 17px; height: 17px; }
+.pause-hint {
+  position: absolute;
+  right: var(--gutter);
+  bottom: calc(var(--nav-height) + var(--actions-height) + 10px);
+  max-width: min(260px, 85vw);
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: #242424;
+  color: white;
+  font-size: 13px;
+  line-height: 1.35;
+  pointer-events: none;
+  z-index: 6;
 }
 .meeting-text { flex: 1; min-width: 0; display: grid; gap: 5px; overflow-wrap: anywhere; }
 .meeting-row span, .meeting-row small { font-size: 13px; color: var(--muted); }
@@ -215,6 +253,55 @@
 .note-input { resize: none; }
 .sheet-action.danger { color: var(--danger); }
 #sheet .error:empty { display: none; }
+#photo-viewer {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: #000;
+  color: white;
+  overflow: hidden;
+  touch-action: none;
+}
+#photo-viewer::backdrop { background: #000; }
+#photo-stage {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+#photo-full {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  transform-origin: center;
+  pointer-events: none;
+}
+.photo-close {
+  position: absolute;
+  top: calc(max(env(safe-area-inset-top, 0px), var(--tg-safe-area-inset-top, 0px)) + max(12px, var(--tg-content-safe-area-inset-top, 0px)));
+  right: max(14px, env(safe-area-inset-right, 0px));
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid #555;
+  border-radius: 50%;
+  background: #151515d9;
+  color: white;
+  font-size: 26px;
+  line-height: 1;
+}
+.portrait img[role=button] { cursor: zoom-in; -webkit-user-drag: none; }
 @media (max-width: 360px) {
   .filters button { font-size: 11px; padding-inline: 6px; }
   .tabs button { font-size: 11px; }
