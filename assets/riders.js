@@ -107,19 +107,24 @@ async function withDeadline(signal, ms, task) {
 
 async function currentFallback(signal) {
   if (!window.MINI_APP_API_MANIFEST) return fallbackApiBase;
-  try {
-    const url = new URL(window.MINI_APP_API_MANIFEST);
-    url.searchParams.set("_", Date.now());
-    const record = await withDeadline(signal, 4000, async s => {
-      const response = await fetch(url, {
-        signal: s, cache: "no-store", headers: {Accept: "application/vnd.github.raw+json"}
+  const sources = [window.MINI_APP_API_MANIFEST, new URL("assets/connection.json", location.href)];
+  for (const source of sources) {
+    if (signal?.aborted) break;
+    try {
+      const url = new URL(source);
+      url.searchParams.set("_", Date.now());
+      const record = await withDeadline(signal, 3000, async s => {
+        const response = await fetch(url, {
+          signal: s, cache: "no-store", headers: {Accept: "application/vnd.github.raw+json"}
+        });
+        return response.ok ? response.json() : null;
       });
-      return response.ok ? response.json() : null;
-    });
-    if (/^https:\/\/[a-z0-9-]+\.app\.lhr\.life$/.test(record?.fallback)) {
-      fallbackApiBase = record.fallback;
-    }
-  } catch { /* The last known endpoint is still available for testing. */ }
+      if (/^https:\/\/[a-z0-9-]+\.app\.lhr\.life$/.test(record?.fallback)) {
+        fallbackApiBase = record.fallback;
+        break;
+      }
+    } catch { /* Try the published copy if GitHub API is unavailable. */ }
+  }
   return fallbackApiBase;
 }
 
