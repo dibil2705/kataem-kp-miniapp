@@ -73,16 +73,17 @@ function toast(message) {
   toastTimer = setTimeout(() => { $("toast").hidden = true; }, 3200);
 }
 
-async function requestAPI(route, params = {}) {
-  const response = await fetch(apiUrl(route), {
+async function requestAPI(route, params = {}, base) {
+  const response = await fetch(apiUrl(route, base), {
     ...params, cache: "no-store", headers: {Authorization: "tma " + initData, ...params.headers}
   });
-  const result = await response.json();
+  const result = await response.json().catch(() => null);
   if (!response.ok) {
-    const error = new Error(result.error || "Не удалось обновить данные.");
+    const error = new Error(result?.error || "Не удалось обновить данные.");
     error.status = response.status;
     throw error;
   }
+  if (!result) throw new Error("Сервер вернул неожиданный ответ.");
   return result;
 }
 
@@ -518,11 +519,22 @@ async function enterTelegramApp() {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15000);
   try {
-    const data = await requestAPI("me", {signal: controller.signal});
+    const connections = apiBases.map(async base => ({
+      base, data: await requestAPI("me", {signal: controller.signal}, base)
+    }));
+    const {base, data} = await Promise.any(connections);
+    activeApiBase = base;
+    controller.abort();
     await openTab("search", data);
   } catch (error) {
+    if (error instanceof AggregateError) {
+      error = error.errors.find(failure => failure.status === 401)
+        || error.errors.find(failure => failure.status >= 500) || error.errors[0];
+    }
     document.querySelector(".startup-spinner").hidden = true;
-    $("startup-message").textContent = error.status === 401 ? "Открой приложение заново из Telegram." : "Не удалось подключиться к серверу.";
+    $("startup-message").textContent = error.status === 401 ? "Открой приложение заново из Telegram."
+      : error.status >= 500 ? "Сервер временно недоступен. Попробуй ещё раз."
+      : "Не удалось подключиться к серверу. Проверь интернет и повтори.";
     $("startup-retry").hidden = false;
   } finally {
     clearTimeout(timeout);
@@ -543,7 +555,7 @@ async function initialize() {
     await openTab("search");
   } else if (!settings.preview) {
     $("start").textContent = "Открыть в Telegram";
-    $("start").onclick = () => { location.href = "https://t.me/kataem_kp_bot?start=miniapp"; };
+    $("start").onclick = () => { location.href = MINI_APP_LINK; };
   }
 }
 initialize();

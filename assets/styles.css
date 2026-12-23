@@ -52,6 +52,39 @@ button:disabled { cursor: default; }
   white-space: nowrap;
 }
 .brand img { width: clamp(26px, 7.5vw, 34px); height: auto; }
+.app.is-fullscreen {
+  --system-top: max(env(safe-area-inset-top, 0px), var(--tg-safe-area-inset-top, 0px));
+  --native-bar: max(48px, var(--tg-content-safe-area-inset-top, 0px));
+  --header-height: calc(var(--system-top) + var(--native-bar));
+}
+.app.is-fullscreen.is-registering {
+  --header-height: calc(var(--system-top) + var(--native-bar) + 48px);
+}
+.is-fullscreen .topbar {
+  display: block;
+  padding: 0;
+}
+.is-fullscreen .brand {
+  position: absolute;
+  top: calc(var(--system-top) + 22px);
+  left: clamp(88px, 28vw, 112px);
+  right: clamp(62px, 20vw, 84px);
+  transform: translateY(-50%);
+  justify-content: center;
+  gap: 5px;
+  font-size: clamp(10px, 3.35vw, 15px);
+  pointer-events: none;
+}
+.is-fullscreen .brand img { width: clamp(20px, 6vw, 27px); flex-shrink: 0; }
+.is-fullscreen .back-button, .is-fullscreen .step-count {
+  position: absolute;
+  top: calc(var(--system-top) + var(--native-bar) + 4px);
+}
+.is-fullscreen .back-button { left: var(--gutter); }
+.is-fullscreen .step-count { right: var(--gutter); line-height: 40px; }
+@media (min-width: 470px) {
+  .is-fullscreen .brand { left: 0; right: 0; }
+}
 .back-button {
   grid-column: 1;
   grid-row: 1;

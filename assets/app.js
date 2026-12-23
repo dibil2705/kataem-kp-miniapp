@@ -3,6 +3,9 @@ const form = $("form");
 const telegram = window.Telegram?.WebApp;
 const initData = telegram?.initData || "";
 const isTelegram = Boolean(initData);
+const MINI_APP_LINK = "https://t.me/kataem_kp_bot/app?startapp=test&mode=fullscreen";
+const apiBases = [...new Set([window.MINI_APP_API_BASE || "", window.MINI_APP_API_FALLBACK].filter(value => value != null))];
+let activeApiBase = apiBases[0];
 let step = 0;
 let seasonSelected = false;
 let media = null;
@@ -12,8 +15,7 @@ let editing = false;
 let removeSavedMedia = false;
 const previewMode = !isTelegram;
 
-function apiUrl(route) {
-  const base = window.MINI_APP_API_BASE;
+function apiUrl(route, base = activeApiBase) {
   return base ? new URL("api/" + route, base.replace(/\/+$/, "") + "/") : "api/" + route;
 }
 
@@ -131,6 +133,7 @@ function updateFieldErrors() {
 }
 
 function swapScreen(screen) {
+  $("app").classList.toggle("is-registering", screen === "registration");
   $("back").hidden = $("step-count").hidden = screen !== "registration";
   ["startup", "welcome", "registration", "home"].forEach((id) => { $(id).hidden = id !== screen; });
   window.scrollTo(0, 0);
@@ -301,7 +304,15 @@ $("remove-media").addEventListener("click", () => {
   setError("media-error", "");
 });
 
+function updateFullscreenLayout() {
+  $("app").classList.toggle("is-fullscreen", Boolean(telegram?.isFullscreen));
+}
+
 if (telegram) {
+  updateFullscreenLayout();
+  telegram.onEvent?.("fullscreenChanged", updateFullscreenLayout);
+  telegram.onEvent?.("safeAreaChanged", updateFullscreenLayout);
+  telegram.onEvent?.("contentSafeAreaChanged", updateFullscreenLayout);
   telegram.ready();
   telegram.expand();
   try {
