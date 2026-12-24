@@ -4,6 +4,7 @@ let meetingSection = "matches";
 let selectedRejected = null;
 let preview;
 let loading = false;
+let pendingSearch = false;
 let toastTimer;
 let lastRefresh = 0;
 let refreshController = null;
@@ -76,8 +77,9 @@ function toast(message) {
 }
 
 async function requestAPI(route, params = {}, base) {
-  const response = await fetch(apiUrl(route, base), {
-    ...params, cache: "no-store", headers: {Authorization: "tma " + initData, ...params.headers}
+  const url = apiUrl(route, base);
+  const response = await fetch(url, {
+    ...params, cache: "no-store", headers: apiHeaders(url, {Authorization: "tma " + initData, ...params.headers})
   });
   const result = await response.json().catch(() => null);
   if (!response.ok) {
@@ -172,8 +174,16 @@ async function savePreview(profile, file) {
   preview.save(profile, file, settings.today);
 }
 
-function mediaKey(person, thumbnail = false) {
-  return `${person.public_id}:${person.media_version || person.media}:${thumbnail ? "thumb" : "full"}`;
+function mediaKey(person, size = "full") {
+  return `${person.public_id}:${person.media_version || person.media}:${size}`;
+}
+
+function jpegPreview(encoded) {
+  return typeof encoded === "string" && encoded ? "data:image/jpeg;base64," + encoded : null;
+}
+
+function nativeVideo(person) {
+  return person.video_ticket && !needsNgrokHeader(apiUrl("video/" + person.video_ticket));
 }
 
 const OWN_PHOTO_CACHE = "kataem-own-photo-v1";
@@ -212,20 +222,26 @@ function discardAsset(key) {
 }
 
 function pruneAssets(state) {
-  const allowed = new Set([state.profile, state.candidate, state.incoming, ...(state.matches || []), ...(state.rejected || [])]
-    .filter(person => person?.media).flatMap(person => [mediaKey(person), mediaKey(person, true)]));
+  const allowed = new Set([state.profile, state.candidate, state.next_candidate, state.incoming,
+    ...(state.matches || []), ...(state.rejected || [])].filter(person => person?.media)
+    .flatMap(person => ["full", "thumb", "avatar"].map(size => mediaKey(person, size))));
   for (const key of mediaCache.keys()) {
     if (!allowed.has(key)) discardAsset(key);
   }
 }
 
-async function loadAsset(person, thumbnail = false) {
+async function loadAsset(person, size = "full") {
   if (previewMode) return person.image;
-  if (person.media === "video" && person.video_ticket) return apiUrl("video/" + person.video_ticket).toString();
+  if (size === "full" && person.media === "video" && nativeVideo(person)) {
+    return apiUrl("video/" + person.video_ticket).toString();
+  }
+  const inline = jpegPreview(size === "avatar" ? person.avatar : size === "thumb" ? person.preview : null);
+  if (inline) return inline;
   const saved = cachedOwnPhoto(person);
   if (saved) return saved;
   const fullKey = mediaKey(person);
-  const key = thumbnail && mediaCache.get(fullKey)?.url ? fullKey : mediaKey(person, thumbnail);
+  const key = size !== "full" && person.media === "photo" && mediaCache.get(fullKey)?.url
+    ? fullKey : mediaKey(person, size);
   let entry = mediaCache.get(key);
   if (entry) {
     mediaCache.delete(key);
@@ -233,14 +249,15 @@ async function loadAsset(person, thumbnail = false) {
     return entry.promise;
   }
   const controller = new AbortController();
-  entry = {controller, url: null, video: person.media === "video"};
+  entry = {controller, url: null, video: size === "full" && person.media === "video"};
   const query = new URLSearchParams();
   if (person.media_version) query.set("version", person.media_version);
-  if (thumbnail) query.set("size", "thumb");
+  if (size !== "full") query.set("size", size);
   const route = "media/" + person.public_id + "?" + query;
   const fetchBlob = async signal => {
-    const response = await fetch(apiUrl(route), {
-      headers: {Authorization: "tma " + initData}, signal, cache: "no-store"
+    const url = apiUrl(route);
+    const response = await fetch(url, {
+      headers: apiHeaders(url, {Authorization: "tma " + initData}), signal, cache: "no-store"
     });
     if (!response.ok) {
       const error = new Error("Медиа недоступно");
@@ -253,16 +270,17 @@ async function loadAsset(person, thumbnail = false) {
     try {
       const initialBase = activeApiBase;
       let blob;
+      const mediaTimeout = entry.video ? 20000 : 12000;
       try {
-        blob = await withDeadline(controller.signal, entry.video ? 60000 : 12000, fetchBlob);
+        blob = await withDeadline(controller.signal, mediaTimeout, fetchBlob);
       } catch (error) {
         if (controller.signal.aborted || !isConnectionError(error)) throw error;
         await withDeadline(controller.signal, 10000, connectHome);
         if (initialBase === activeApiBase) throw error;
-        blob = await withDeadline(controller.signal, entry.video ? 60000 : 12000, fetchBlob);
+        blob = await withDeadline(controller.signal, mediaTimeout, fetchBlob);
       }
       if (controller.signal.aborted) return null;
-      if (!thumbnail) rememberOwnPhoto(person, blob);
+      if (size === "full") rememberOwnPhoto(person, blob);
       entry.url = URL.createObjectURL(blob);
       return entry.url;
     } catch (error) {
@@ -278,32 +296,38 @@ async function loadAsset(person, thumbnail = false) {
 }
 
 function warmPhotos() {
-  if (previewMode || !home) return;
-  if (tab !== "profile" && home.profile?.media === "photo") loadAsset(home.profile, true).catch(() => {});
+  const next = home?.next_candidate;
+  if (previewMode || tab !== "search" || loading || !next?.media || next.preview) return;
+  loadAsset(next, "thumb").catch(() => {});
 }
 
-function portrait(person, small = false) {
+function portrait(person, small = false, previewOnly = false) {
   const frame = el("div", small ? "avatar" : "portrait");
-  if (!person.media || (small && person.media === "video")) {
+  if (small) frame.textContent = person.name[0];
+  if (!person.media) {
     if (small) frame.textContent = person.name[0];
     else frame.classList.add("scenery");
     return frame;
   }
-  const video = person.media === "video";
+  const video = person.media === "video" && !small && !previewOnly;
   const asset = el(video ? "video" : "img", "");
   if (video) {
     asset.controls = true;
     asset.playsInline = true;
     asset.muted = true;
     asset.preload = "metadata";
-    if (person.video_ticket) {
+    const poster = jpegPreview(person.preview);
+    if (nativeVideo(person)) {
       asset.crossOrigin = "anonymous";
-      asset.poster = apiUrl("video/" + person.video_ticket + "/poster").toString();
+      asset.poster = poster || apiUrl("video/" + person.video_ticket + "/poster").toString();
+    } else if (poster) {
+      asset.poster = poster;
     }
+    if (asset.poster) frame.prepend(asset);
   } else {
     asset.alt = person.name;
     asset.draggable = false;
-    if (!small) {
+    if (!small && !previewOnly) {
       asset.setAttribute("role", "button");
       asset.setAttribute("aria-label", "Открыть фото " + person.name);
       asset.tabIndex = 0;
@@ -333,8 +357,16 @@ function portrait(person, small = false) {
       const renewed = [state.profile, state.candidate, state.incoming, ...(state.matches || []), ...(state.rejected || [])]
         .find(item => item?.public_id === person.public_id && item.media_version === person.media_version);
       if (!renewed?.video_ticket || !frame.isConnected) throw new Error("Видео недоступно");
-      asset.poster = apiUrl("video/" + renewed.video_ticket + "/poster").toString();
-      asset.src = apiUrl("video/" + renewed.video_ticket).toString();
+      discardAsset(mediaKey(person));
+      const url = await loadAsset(renewed);
+      if (!frame.isConnected || !url) return;
+      if (nativeVideo(renewed)) asset.crossOrigin = "anonymous";
+      else asset.removeAttribute("crossorigin");
+      const poster = jpegPreview(renewed.preview);
+      if (poster) asset.poster = poster;
+      else if (nativeVideo(renewed)) asset.poster = apiUrl("video/" + renewed.video_ticket + "/poster").toString();
+      asset.src = url;
+      frame.prepend(asset);
       asset.load();
     } catch {
       if (frame.isConnected) frame.append(button("Повторить видео", "choice video-retry", retryVideo));
@@ -353,18 +385,23 @@ function portrait(person, small = false) {
   const display = url => {
     if (!url || !frame.isConnected) return;
     asset.src = url;
-    frame.prepend(asset);
+    if (small) frame.replaceChildren(asset);
+    else frame.prepend(asset);
   };
+  const initial = !video && (jpegPreview(small ? person.avatar : person.preview)
+    || mediaCache.get(mediaKey(person, small ? "avatar" : "thumb"))?.url);
+  if (initial) {
+    asset.src = initial;
+    if (small) frame.replaceChildren(asset);
+    else frame.prepend(asset);
+  }
   const load = async () => {
     try {
-      if (!small && !video && !previewMode && !cachedOwnPhoto(person)
-        && !mediaCache.get(mediaKey(person))?.url) {
-        try { display(await loadAsset(person, true)); } catch { /* Full image can still succeed. */ }
-        if (!frame.isConnected) return;
-      }
-      display(await loadAsset(person, small));
+      if (initial && (small || previewOnly)) return;
+      display(await loadAsset(person, small ? "avatar" : previewOnly ? "thumb" : "full"));
     } catch {
-      if (!asset.isConnected) fallback();
+      if (video && person.video_ticket) asset.onerror();
+      else if (!asset.isConnected) fallback();
     }
   };
   if (small && portraitObserver) {
@@ -458,11 +495,13 @@ function details(person) {
 }
 
 function renderCard(person) {
-  const picture = portrait(person);
+  const picture = portrait(person, false, tab === "search" && pendingSearch);
   if (tab === "search") {
-    const more = button("•••", "more", () => safetyMenu(person));
-    more.setAttribute("aria-label", "Жалоба или блокировка");
-    picture.append(more);
+    if (!pendingSearch) {
+      const more = button("•••", "more", () => safetyMenu(person));
+      more.setAttribute("aria-label", "Жалоба или блокировка");
+      picture.append(more);
+    }
     const card = el("article", "search-card");
     card.append(picture, details(person));
     enableCardSwipe(card, person);
@@ -609,7 +648,7 @@ function standby() {
 function renderMeetings() {
   if (!home.admin && meetingSection === "rejected") meetingSection = "matches";
   const filters = el("div", "filters");
-  const sections = {matches: "Встречи", inbox: "Отклики", sent: "Отправленные"};
+  const sections = {matches: "Встречи", inbox: "Отклики"};
   if (home.admin) {
     sections.rejected = "Отклонённые";
     filters.classList.add("admin-filters");
@@ -618,7 +657,7 @@ function renderMeetings() {
     const filter = button(title, "choice", () => {
       meetingSection = key;
       selectedRejected = null;
-      renderHome();
+      renderHome({scroll: true});
     });
     filter.setAttribute("aria-pressed", String(key === meetingSection));
     if (key === "inbox" && home.incoming) filter.append(el("span", "dot"));
@@ -659,32 +698,32 @@ function renderMeetings() {
     if (home.incoming) return renderCard(home.incoming);
     return empty("Пока нет откликов", "Здесь появятся приглашения покататься.", "Обновить", () => openTab("meetings"));
   }
-  const matched = meetingSection === "matches";
-  const list = matched ? home.matches : home.sent;
-  if (!list.length) {
-    return empty(matched ? "Пока нет встреч" : "Нет отправленных откликов",
-      matched ? "Когда симпатия взаимна, здесь можно открыть чат в Telegram." : "Предложи кому-нибудь покататься вместе.",
+  if (!home.matches.length) {
+    return empty("Пока нет встреч", "Когда симпатия взаимна, здесь можно открыть чат в Telegram.",
       "Найти компанию", () => openTab("search"));
   }
-  for (const person of list) {
+  for (const person of home.matches) {
     const row = el("div", "meeting-row" + (home.admin ? " has-remove" : ""));
-    const content = matched ? chatLink(person, "meeting-link") : el("div", "meeting-link");
+    const content = chatLink(person, "meeting-link");
     const text = el("div", "meeting-text");
     text.append(el("strong", "", person.name), el("span", "", options.resort[person.resort]));
-    if (matched) content.append(portrait(person, true));
-    content.append(text);
-    if (matched) {
-      content.append(icon("arrow"));
-      content.setAttribute("aria-label", "Написать в Telegram · " + person.name);
-    } else content.append(el("small", "", "Ждём ответа"));
+    content.append(portrait(person, true), text, icon("arrow"));
+    content.setAttribute("aria-label", "Написать в Telegram · " + person.name);
     row.append(content);
-    if (home.admin) row.append(button(matched ? "Удалить встречу с " + person.name : "Отменить отклик для " + person.name,
-      "admin-remove", () => act(matched ? "reset_match" : "reset_sent", person), "pass"));
+    if (home.admin) row.append(button("Удалить встречу с " + person.name,
+      "admin-remove", () => act("reset_match", person), "pass"));
     view.append(row);
   }
 }
 
-function renderHome() {
+function updateActionControls() {
+  $("home").toggleAttribute("data-action-pending", loading);
+  for (const control of document.querySelectorAll("#actions button, .admin-remove, .name-row .round-button")) {
+    control.disabled = loading;
+  }
+}
+
+function renderHome({scroll = false} = {}) {
   portraitObserver?.disconnect();
   lazyPortraits.clear();
   view.replaceChildren();
@@ -701,11 +740,13 @@ function renderHome() {
   if (tab === "meetings") renderMeetings();
   if (tab === "search" && !standby()) {
     if (home.candidate) renderCard(home.candidate);
+    else if (pendingSearch) view.append(el("p", "profile-status", "Обновляем поиск…"));
     else empty("Ты всех посмотрел", "Пока больше нет подходящих анкет.", "Обновить", () => openTab("search"));
   }
   actions.hidden = !actions.childElementCount;
   $("home").classList.toggle("with-actions", !actions.hidden);
-  window.scrollTo(0, 0);
+  updateActionControls();
+  if (scroll) window.scrollTo(0, 0);
   warmPhotos();
 }
 
@@ -729,7 +770,7 @@ function stopRefresh() {
   refreshController = null;
 }
 
-async function refreshHome(force = false) {
+async function refreshHome(force = false, quiet = false) {
   if (previewMode || loading || editing || submitting || draggingCard || photoViewer.open || refreshController || (!force && Date.now() - lastRefresh < REFRESH_INTERVAL)) return;
   const controller = new AbortController();
   refreshController = controller;
@@ -742,7 +783,7 @@ async function refreshHome(force = false) {
     if (!home.registered) swapScreen("welcome");
     else if (changed) renderHome();
   } catch (error) {
-    if (!controller.signal.aborted && force) toast(error.message || "Не удалось обновить приложение.");
+    if (!controller.signal.aborted && force && !quiet) toast(error.message || "Не удалось обновить приложение.");
   } finally {
     clearTimeout(timeout);
     if (refreshController === controller) refreshController = null;
@@ -750,7 +791,6 @@ async function refreshHome(force = false) {
 }
 
 async function openTab(destination, data) {
-  if (loading) return;
   const sameTab = tab === destination && !$("home").hidden;
   if (previewMode) updateHome(preview.state(settings.today));
   else if (data) {
@@ -765,8 +805,8 @@ async function openTab(destination, data) {
     selectedRejected = null;
   }
   tab = destination;
-  swapScreen("home");
-  renderHome();
+  if ($("home").hidden) swapScreen("home");
+  renderHome({scroll: !sameTab});
   if (!data) void refreshHome(sameTab);
 }
 
@@ -774,50 +814,67 @@ async function act(action, person, extra = {}) {
   if (loading) return;
   stopRefresh();
   const payload = {action, target: person?.public_id, ...extra};
+  const previous = home;
+  const from = tab;
+  const advance = !previewMode && from === "search" && ["like", "pass"].includes(action);
+  const list = {reset_match: "matches", reset_rejected: "rejected"}[action];
   loading = true;
-  $("home").setAttribute("aria-busy", "true");
+  updateActionControls();
   const animation = animateCardExit(action);
-  try {
+  const result = (async () => {
     if (previewMode) {
       preview.act(payload);
-      updateHome(preview.state(settings.today));
-    } else {
-      updateHome(await requestAPI("action", {
-        method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)
-      }));
+      return preview.state(settings.today);
     }
+    return withDeadline(null, 9000, signal => requestAPI("action", {
+      signal, method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)
+    }));
+  })().then(data => ({data}), error => ({error}));
+  try {
     if (animation) await animation.finished.catch(() => {});
     sheet.close();
-    if (action === "resume") tab = "search";
-    if (action === "accept") meetingSection = "matches";
+    if (advance) {
+      pendingSearch = true;
+      home = {...previous, candidate: previous.next_candidate || null, next_candidate: null};
+      renderHome();
+    } else if (list) {
+      home = {...previous, [list]: previous[list].filter(item => item.public_id !== person.public_id)};
+      renderHome();
+    }
+    const {data, error} = await result;
+    if (error) throw error;
+    loading = false;
+    pendingSearch = false;
+    updateHome(data);
+    if (tab === from && action === "resume") tab = "search";
+    if (tab === from && action === "accept") meetingSection = "matches";
     renderHome();
-    const match = ["like", "accept"].includes(action) && home.matches.find(item => item.public_id === person?.public_id);
+    const match = tab === from && ["like", "accept"].includes(action)
+      && home.matches.find(item => item.public_id === person?.public_id);
     if (match) {
       const link = chatLink(match, "primary");
       link.textContent = "Написать в Telegram";
       showSheet("Взаимно!", el("p", "match-message", match.name + " тоже хочет покататься вместе. Договоритесь о встрече в Telegram."), link);
     } else {
       const messages = {like: "Отклик отправлен", block: "Пользователь заблокирован", report: "Жалоба принята",
-        reset_sent: "Отклик отменён", reset_match: "Встреча удалена", reset_rejected: "Отклонение отменено"};
+        reset_match: "Встреча удалена", reset_rejected: "Отклонение отменено"};
       if (messages[action]) toast(messages[action]);
     }
   } catch (error) {
     animation?.cancel();
-    const card = view.querySelector(".search-card");
-    if (card) {
-      card.style.transform = "";
-      card.classList.remove("is-dragging");
-      card.querySelector(".swipe-mark").hidden = true;
-    }
+    home = previous;
+    loading = false;
+    pendingSearch = false;
+    renderHome();
     sheet.close();
-    toast(error.message);
+    toast(isConnectionError(error) ? "Сервер отвечает долго. Проверяем состояние." : error.message);
     if (error.status === 409 || isConnectionError(error)) {
-      loading = false;
-      await refreshHome(true);
+      void refreshHome(true, true);
     }
   } finally {
     loading = false;
-    $("home").removeAttribute("aria-busy");
+    pendingSearch = false;
+    updateActionControls();
   }
 }
 
@@ -848,10 +905,12 @@ async function editOwn() {
       return;
     }
     const player = $(isImage ? "image-preview" : "video-preview");
-    if (!isImage && person.video_ticket) {
-      player.crossOrigin = "anonymous";
+    if (!isImage) {
       player.preload = "metadata";
-      player.poster = apiUrl("video/" + person.video_ticket + "/poster").toString();
+      if (nativeVideo(person)) {
+        player.crossOrigin = "anonymous";
+        player.poster = jpegPreview(person.preview) || apiUrl("video/" + person.video_ticket + "/poster").toString();
+      } else if (person.preview) player.poster = jpegPreview(person.preview);
     }
     player.src = url;
   } catch {

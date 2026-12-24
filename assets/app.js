@@ -22,6 +22,15 @@ function apiUrl(route, base = activeApiBase) {
   return base ? new URL("api/" + route, base.replace(/\/+$/, "") + "/") : "api/" + route;
 }
 
+function needsNgrokHeader(url) {
+  const host = new URL(url, location.href).hostname;
+  return /\.ngrok-free\.(?:app|dev)$|\.ngrok\.app$/.test(host);
+}
+
+function apiHeaders(url, headers = {}) {
+  return needsNgrokHeader(url) ? {"ngrok-skip-browser-warning": "1", ...headers} : headers;
+}
+
 const todayISO = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Moscow" }).format(new Date());
 const seasonYear = Number(todayISO.slice(0, 4)) + Number(todayISO.slice(5) > "05-31");
 let settings = { today: todayISO, season_end: `${seasonYear}-05-31`, max_video_duration: 15 };
@@ -364,6 +373,7 @@ if (telegram) {
   telegram.ready();
   telegram.expand();
   try {
+    telegram.disableVerticalSwipes?.();
     telegram.setHeaderColor("#000000");
     telegram.setBackgroundColor("#000000");
   } catch { /* Older Telegram versions can use their default colors. */ }
@@ -378,6 +388,7 @@ function applySettings(data) {
   updateDates();
 }
 
-const settingsReady = isTelegram ? Promise.resolve() : fetch(apiUrl("settings"))
+const settingsUrl = apiUrl("settings");
+const settingsReady = isTelegram ? Promise.resolve() : fetch(settingsUrl, {headers: apiHeaders(settingsUrl)})
   .then((response) => response.json()).then(applySettings)
   .catch(() => { /* Keep the same form available for a browser preview. */ });

@@ -4,8 +4,8 @@
   padding-bottom: calc(var(--nav-height) + var(--actions-height) + 10px);
 }
 #home.with-actions { --actions-height: 76px; }
-#home[aria-busy=true] { pointer-events: none; }
-#home[aria-busy=true] #actions { opacity: .55; }
+#home[data-action-pending] #actions .reaction:disabled,
+#home[data-action-pending] .admin-remove:disabled { opacity: .55; }
 #home svg {
   display: block;
   width: 24px;

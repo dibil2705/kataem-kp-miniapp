@@ -62,8 +62,9 @@ async function loadPhotoDetail() {
   const query = new URLSearchParams({size: "detail", version: person.media_version || ""});
   try {
     const blob = await withDeadline(session.controller.signal, 30000, async signal => {
-      const response = await fetch(apiUrl("media/" + person.public_id + "?" + query), {
-        signal, headers: {Authorization: "tma " + initData}, cache: "no-store"
+      const url = apiUrl("media/" + person.public_id + "?" + query);
+      const response = await fetch(url, {
+        signal, headers: apiHeaders(url, {Authorization: "tma " + initData}), cache: "no-store"
       });
       if (!response.ok) throw new Error("Фото недоступно");
       return response.blob();
