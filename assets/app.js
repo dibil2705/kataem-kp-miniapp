@@ -373,6 +373,9 @@ if (telegram) {
   telegram.onEvent?.("contentSafeAreaChanged", updateFullscreenLayout);
   telegram.ready();
   telegram.expand();
+  if (isTelegram && !telegram.isFullscreen && telegram.isVersionAtLeast?.("8.0")) {
+    telegram.requestFullscreen?.();
+  }
   try {
     telegram.disableVerticalSwipes?.();
     telegram.setHeaderColor("#000000");
