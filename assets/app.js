@@ -11,6 +11,8 @@ let step = 0;
 let seasonSelected = false;
 let media = null;
 let mediaUrl = null;
+let mediaCheckId = 0;
+let checkingVideo = false;
 let submitting = false;
 let editing = false;
 let removeSavedMedia = false;
@@ -22,7 +24,7 @@ function apiUrl(route, base = activeApiBase) {
 
 const todayISO = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Moscow" }).format(new Date());
 const seasonYear = Number(todayISO.slice(0, 4)) + Number(todayISO.slice(5) > "05-31");
-let settings = { today: todayISO, season_end: `${seasonYear}-05-31` };
+let settings = { today: todayISO, season_end: `${seasonYear}-05-31`, max_video_duration: 15 };
 let options = {
   sport: { ski: "⛷ Лыжи", snow: "🏂 Сноуборд" },
   level: { beginner: "Начинающий", middle: "Средний", advanced: "Продвинутый", expert: "Эксперт" },
@@ -121,7 +123,8 @@ function setError(id, message) {
 function updateNext() {
   if (!step || step > 3 || !form.elements.sport) return;
   const valid = validity();
-  $("next").disabled = submitting || (step === 1 && !valid.personal) || (step === 2 && !valid.riding) || (step === 3 && (!valid.personal || !valid.riding));
+  $("next").disabled = submitting || (step === 1 && !valid.personal) || (step === 2 && !valid.riding)
+    || (step === 3 && (!valid.personal || !valid.riding || checkingVideo));
 }
 
 function updateFieldErrors() {
@@ -196,6 +199,8 @@ function renderReview() {
 }
 
 function clearMedia() {
+  mediaCheckId += 1;
+  checkingVideo = false;
   if (mediaUrl) URL.revokeObjectURL(mediaUrl);
   mediaUrl = null;
   media = null;
@@ -208,7 +213,25 @@ function clearMedia() {
   $("choose-media").hidden = false;
 }
 
-function chooseMedia(file) {
+function videoDuration(url) {
+  return new Promise(resolve => {
+    const probe = document.createElement("video");
+    probe.preload = "metadata";
+    const finish = duration => {
+      clearTimeout(timer);
+      probe.onloadedmetadata = probe.onerror = null;
+      probe.removeAttribute("src");
+      probe.load();
+      resolve(duration);
+    };
+    const timer = setTimeout(() => finish(null), 5000);
+    probe.onloadedmetadata = () => finish(Number.isFinite(probe.duration) ? probe.duration : null);
+    probe.onerror = () => finish(null);
+    probe.src = url;
+  });
+}
+
+async function chooseMedia(file) {
   setError("media-error", "");
   if (!file) return;
   const isImage = ["image/jpeg", "image/png", "image/webp"].includes(file.type);
@@ -225,18 +248,35 @@ function chooseMedia(file) {
   clearMedia();
   media = file;
   mediaUrl = URL.createObjectURL(file);
+  if (isVideo) {
+    const selection = mediaCheckId;
+    checkingVideo = true;
+    updateNext();
+    const duration = await videoDuration(mediaUrl);
+    if (selection !== mediaCheckId) return;
+    checkingVideo = false;
+    if (duration != null && duration > settings.max_video_duration) {
+      clearMedia();
+      setError("media-error", `Видео должно быть не длиннее ${settings.max_video_duration} секунд.`);
+      updateNext();
+      return;
+    }
+  }
   $("image-preview").hidden = !isImage;
   $("video-preview").hidden = !isVideo;
   $(isImage ? "image-preview" : "video-preview").src = mediaUrl;
   $("media-preview").hidden = false;
   $("choose-media").hidden = true;
+  updateNext();
 }
 
 async function submitProfile() {
-  if (submitting) return;
+  if (submitting || checkingVideo) return;
   submitting = true;
   updateNext();
-  $("next").firstChild.textContent = "Сохраняем анкету… ";
+  $("next").firstChild.textContent = media && (
+    media.type.startsWith("video/") || /\.(mp4|mov)$/i.test(media.name)
+  ) ? "Обрабатываем видео… " : "Сохраняем анкету… ";
   $("next").setAttribute("aria-busy", "true");
   setError("submit-error", "");
   const payload = new FormData();
@@ -309,6 +349,7 @@ $("remove-media").addEventListener("click", () => {
   removeSavedMedia = true;
   clearMedia();
   setError("media-error", "");
+  updateNext();
 });
 
 function updateFullscreenLayout() {
@@ -332,6 +373,7 @@ if (telegram) {
 
 function applySettings(data) {
   settings = { ...settings, ...data };
+  $("media-limit").textContent = `Фото до 10 МБ · видео до ${settings.max_video_duration} сек и 30 МБ`;
   if (data.options && JSON.stringify(data.options) !== JSON.stringify(options)) { options = data.options; renderChoices(); }
   updateDates();
 }

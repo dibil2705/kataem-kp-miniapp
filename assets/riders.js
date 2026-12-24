@@ -639,14 +639,17 @@ function renderMeetings() {
       return empty("Нет отклонённых анкет", "Здесь появятся анкеты, которые ты пропустил.", "Найти компанию", () => openTab("search"));
     }
     for (const person of rejected) {
-      const row = button("", "meeting-row rejected-row", () => {
+      const row = el("div", "meeting-row rejected-row has-remove");
+      const open = button("", "meeting-link rejected-open", () => {
         selectedRejected = person.public_id;
         renderHome();
       });
-      row.setAttribute("aria-label", "Посмотреть анкету " + person.name);
+      open.setAttribute("aria-label", "Посмотреть анкету " + person.name);
       const text = el("div", "meeting-text");
       text.append(el("strong", "", person.name), el("span", "", options.resort[person.resort]));
-      row.append(portrait(person, true), text, icon("arrow"));
+      open.append(portrait(person, true), text, icon("arrow"));
+      row.append(open, button("Отменить отклонение для " + person.name,
+        "admin-remove", () => act("reset_rejected", person), "pass"));
       view.append(row);
     }
     return;
@@ -795,7 +798,7 @@ async function act(action, person, extra = {}) {
       showSheet("Взаимно!", el("p", "match-message", match.name + " тоже хочет покататься вместе. Договоритесь о встрече в Telegram."), link);
     } else {
       const messages = {like: "Отклик отправлен", block: "Пользователь заблокирован", report: "Жалоба принята",
-        reset_sent: "Отклик отменён", reset_match: "Встреча удалена"};
+        reset_sent: "Отклик отменён", reset_match: "Встреча удалена", reset_rejected: "Отклонение отменено"};
       if (messages[action]) toast(messages[action]);
     }
   } catch (error) {

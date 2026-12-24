@@ -182,7 +182,7 @@
 .filters { display: flex; gap: 6px; margin-bottom: 20px; }
 .filters button { padding: 0 10px; gap: 6px; flex: auto; min-height: 39px; font-size: 13px; }
 .filters.admin-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.rejected-row { background: transparent; border: 0; border-bottom: 1px solid #242424; text-align: left; }
+.rejected-open { background: transparent; border: 0; padding: 0; text-align: left; }
 .rejected-back { margin-bottom: 12px; padding-inline: 16px; }
 .video-retry { position: absolute; z-index: 1; bottom: 60px; left: 50%; transform: translateX(-50%); padding-inline: 16px; background: #000c; }
 .filters + .portrait { height: clamp(195px, 29dvh, 300px); }
