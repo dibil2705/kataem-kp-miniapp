@@ -1,6 +1,7 @@
 let home;
 let tab = "search";
 let meetingSection = "matches";
+let selectedRejected = null;
 let preview;
 let loading = false;
 let toastTimer;
@@ -211,7 +212,7 @@ function discardAsset(key) {
 }
 
 function pruneAssets(state) {
-  const allowed = new Set([state.profile, state.candidate, state.incoming, ...(state.matches || [])]
+  const allowed = new Set([state.profile, state.candidate, state.incoming, ...(state.matches || []), ...(state.rejected || [])]
     .filter(person => person?.media).flatMap(person => [mediaKey(person), mediaKey(person, true)]));
   for (const key of mediaCache.keys()) {
     if (!allowed.has(key)) discardAsset(key);
@@ -220,6 +221,7 @@ function pruneAssets(state) {
 
 async function loadAsset(person, thumbnail = false) {
   if (previewMode) return person.image;
+  if (person.media === "video" && person.video_ticket) return apiUrl("video/" + person.video_ticket).toString();
   const saved = cachedOwnPhoto(person);
   if (saved) return saved;
   const fullKey = mediaKey(person);
@@ -293,6 +295,11 @@ function portrait(person, small = false) {
     asset.controls = true;
     asset.playsInline = true;
     asset.muted = true;
+    asset.preload = "metadata";
+    if (person.video_ticket) {
+      asset.crossOrigin = "anonymous";
+      asset.poster = apiUrl("video/" + person.video_ticket + "/poster").toString();
+    }
   } else {
     asset.alt = person.name;
     asset.draggable = false;
@@ -315,7 +322,34 @@ function portrait(person, small = false) {
     else frame.classList.add("scenery");
     asset.remove();
   };
-  asset.onerror = fallback;
+  let retrying = false;
+  let retried = false;
+  const retryVideo = async () => {
+    if (retrying || !frame.isConnected) return;
+    retrying = true;
+    frame.querySelector(".video-retry")?.remove();
+    try {
+      const state = await withDeadline(null, 15000, connectHome);
+      const renewed = [state.profile, state.candidate, state.incoming, ...(state.matches || []), ...(state.rejected || [])]
+        .find(item => item?.public_id === person.public_id && item.media_version === person.media_version);
+      if (!renewed?.video_ticket || !frame.isConnected) throw new Error("Видео недоступно");
+      asset.poster = apiUrl("video/" + renewed.video_ticket + "/poster").toString();
+      asset.src = apiUrl("video/" + renewed.video_ticket).toString();
+      asset.load();
+    } catch {
+      if (frame.isConnected) frame.append(button("Повторить видео", "choice video-retry", retryVideo));
+    } finally { retrying = false; }
+  };
+  asset.onerror = () => {
+    if (!video || !person.video_ticket) return fallback();
+    if (!frame.isConnected || retrying) return;
+    if (!retried) {
+      retried = true;
+      void retryVideo();
+    } else if (!frame.querySelector(".video-retry")) {
+      frame.append(button("Повторить видео", "choice video-retry", retryVideo));
+    }
+  };
   const display = url => {
     if (!url || !frame.isConnected) return;
     asset.src = url;
@@ -573,15 +607,50 @@ function standby() {
 }
 
 function renderMeetings() {
+  if (!home.admin && meetingSection === "rejected") meetingSection = "matches";
   const filters = el("div", "filters");
   const sections = {matches: "Встречи", inbox: "Отклики", sent: "Отправленные"};
+  if (home.admin) {
+    sections.rejected = "Отклонённые";
+    filters.classList.add("admin-filters");
+  }
   for (const [key, title] of Object.entries(sections)) {
-    const filter = button(title, "choice", () => { meetingSection = key; renderHome(); });
+    const filter = button(title, "choice", () => {
+      meetingSection = key;
+      selectedRejected = null;
+      renderHome();
+    });
     filter.setAttribute("aria-pressed", String(key === meetingSection));
     if (key === "inbox" && home.incoming) filter.append(el("span", "dot"));
     filters.append(filter);
   }
   view.append(filters);
+  if (meetingSection === "rejected") {
+    const rejected = home.rejected || [];
+    const current = rejected.find(person => person.public_id === selectedRejected);
+    if (current) {
+      view.append(button("← К отклонённым", "choice rejected-back", () => {
+        selectedRejected = null;
+        renderHome();
+      }), portrait(current), details(current));
+      return;
+    }
+    if (!rejected.length) {
+      return empty("Нет отклонённых анкет", "Здесь появятся анкеты, которые ты пропустил.", "Найти компанию", () => openTab("search"));
+    }
+    for (const person of rejected) {
+      const row = button("", "meeting-row rejected-row", () => {
+        selectedRejected = person.public_id;
+        renderHome();
+      });
+      row.setAttribute("aria-label", "Посмотреть анкету " + person.name);
+      const text = el("div", "meeting-text");
+      text.append(el("strong", "", person.name), el("span", "", options.resort[person.resort]));
+      row.append(portrait(person, true), text, icon("arrow"));
+      view.append(row);
+    }
+    return;
+  }
   if (meetingSection === "inbox") {
     if (standby()) return;
     if (home.incoming) return renderCard(home.incoming);
@@ -690,6 +759,7 @@ async function openTab(destination, data) {
   telegram?.BackButton?.hide();
   if (destination === "meetings" && tab !== "meetings") {
     meetingSection = home.incoming && !home.matches.length ? "inbox" : "matches";
+    selectedRejected = null;
   }
   tab = destination;
   swapScreen("home");
@@ -774,7 +844,13 @@ async function editOwn() {
     if (!url || !editing || media || removeSavedMedia) {
       return;
     }
-    $(isImage ? "image-preview" : "video-preview").src = url;
+    const player = $(isImage ? "image-preview" : "video-preview");
+    if (!isImage && person.video_ticket) {
+      player.crossOrigin = "anonymous";
+      player.preload = "metadata";
+      player.poster = apiUrl("video/" + person.video_ticket + "/poster").toString();
+    }
+    player.src = url;
   } catch {
     setError("media-error", "Не удалось открыть текущее медиа. При сохранении оно останется в анкете.");
   }

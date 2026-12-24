@@ -202,6 +202,8 @@ function clearMedia() {
   $("media").value = "";
   $("image-preview").removeAttribute("src");
   $("video-preview").removeAttribute("src");
+  $("video-preview").removeAttribute("poster");
+  $("video-preview").removeAttribute("crossorigin");
   $("media-preview").hidden = true;
   $("choose-media").hidden = false;
 }
