@@ -66,6 +66,7 @@
 #home .round-button svg { width: 19px; height: 19px; }
 .rider-info { padding-top: 17px; }
 .name-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.name-row .more { position: static; background: #171717; backdrop-filter: none; }
 .rider-name, .meetings-title, .empty h2, #sheet-title {
   margin: 0;
   font: 680 clamp(22px, 5.85vw, 28px)/1.22 Unbounded, sans-serif;

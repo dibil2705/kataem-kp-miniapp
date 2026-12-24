@@ -314,7 +314,7 @@ function portrait(person, small = false, previewOnly = false) {
   if (video) {
     asset.controls = true;
     asset.playsInline = true;
-    asset.muted = true;
+    asset.muted = false;
     asset.preload = "metadata";
     const poster = jpegPreview(person.preview);
     if (nativeVideo(person)) {
@@ -468,13 +468,13 @@ function chatLink(person, className) {
   return link;
 }
 
-function details(person) {
+function details(person, menu = null) {
   const info = el("div", "rider-info");
   const title = el("div", "name-row");
   title.append(el("h2", "rider-name", person.name + ", " + person.age));
   if (tab === "profile") {
     title.append(button("Редактировать профиль", "round-button", editOwn, "edit"));
-  }
+  } else if (menu) title.append(menu);
   const chips = el("div", "chips");
   const until = person.season ? "До конца сезона" : "До " + formatDate(person.until);
   const items = [
@@ -497,13 +497,15 @@ function details(person) {
 function renderCard(person) {
   const picture = portrait(person, false, tab === "search" && pendingSearch);
   if (tab === "search") {
+    let menu = null;
     if (!pendingSearch) {
       const more = button("•••", "more", () => safetyMenu(person));
       more.setAttribute("aria-label", "Жалоба или блокировка");
-      picture.append(more);
+      if (person.media === "video") menu = more;
+      else picture.append(more);
     }
     const card = el("article", "search-card");
-    card.append(picture, details(person));
+    card.append(picture, details(person, menu));
     enableCardSwipe(card, person);
     view.append(card);
   } else {
