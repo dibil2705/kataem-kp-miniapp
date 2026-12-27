@@ -8,7 +8,9 @@ function renderDashboard() {
   avatar.append(portrait(home.profile, true));
 
   const notifications = button("Уведомления", "dashboard-icon", openNotifications, "bell");
-  if (home.incoming || home.profile.until < home.today) notifications.append(el("span", "dashboard-dot"));
+  if (home.incoming || home.friend_requests?.length || home.profile.until < home.today) {
+    notifications.append(el("span", "dashboard-dot"));
+  }
   const friends = button("Друзья", "dashboard-icon", showFriends, "people");
   const location = button("Выбрать курорт", "dashboard-icon", showResortPicker, "peak");
   identity.append(avatar, notifications);
@@ -47,9 +49,13 @@ function showResortPicker() {
   const current = home.profile.resort;
   const list = el("div", "picker-list");
   for (const group of resortGroups) {
-    const item = button(group.name, "choice picker-option", () => showResortZones(group, current));
+    const item = button(group.name, "choice picker-option", () => {
+      if (Object.keys(group.zones).length) showResortZones(group, current);
+      else if (current === group.all) sheet.close();
+      else void act("resort", null, {resort: group.all});
+    });
     item.setAttribute("aria-pressed", String(resortGroup(current) === group));
-    item.append(icon("arrow"));
+    if (Object.keys(group.zones).length) item.append(icon("arrow"));
     list.append(item);
   }
   showSheet("Выбрать курорт", list);
@@ -118,6 +124,9 @@ function fillNotifications(content) {
       void openTab("meetings", undefined, "inbox");
     }));
   }
+  for (const person of home.friend_requests || []) {
+    notices.push(button(person.name + " хочет добавить тебя в друзья", "sheet-action", () => showFriendRequest(person)));
+  }
   for (const match of home.matches.slice(0, 3)) {
     notices.push(button("Взаимный отклик с " + match.name, "sheet-action", () => {
       sheet.close();
@@ -134,15 +143,36 @@ function isFriend(person) {
 
 function friendButton(person, compact = false) {
   const saved = isFriend(person);
-  const label = saved ? "Убрать из друзей" : "Добавить в друзья";
-  const symbol = saved ? "check" : "personPlus";
-  const control = button(label, compact ? "meeting-friend friend-toggle" : "choice friend-toggle",
-    () => act(saved ? "remove_friend" : "add_friend", person), compact ? symbol : undefined);
+  const pending = home.sent_friend_requests?.includes(person.public_id);
+  const incoming = home.friend_requests?.find(request => request.public_id === person.public_id);
+  const label = saved ? "Убрать из друзей" : pending ? "Запрос отправлен"
+    : incoming ? "Ответить на запрос" : "Добавить в друзья";
+  const symbol = saved || pending ? "check" : "personPlus";
+  const control = button(label, compact ? "meeting-friend friend-toggle" : "choice friend-toggle", () => {
+    if (incoming) showFriendRequest(incoming);
+    else void act(saved ? "remove_friend" : "request_friend", person);
+  }, compact ? symbol : undefined);
+  control.toggleAttribute("data-friend-waiting", Boolean(pending));
   if (!compact) control.prepend(icon(symbol));
   return control;
 }
 
+function showFriendRequest(person) {
+  const content = el("div", "friend-preview");
+  content.append(portrait(person), details(person));
+  const decisions = el("div", "friend-decisions");
+  decisions.append(
+    button("Отклонить", "choice friend-decision", () => act("decline_friend", person)),
+    button("Принять", "primary friend-decision", () => act("accept_friend", person))
+  );
+  showSheet("Запрос в друзья", content, decisions);
+}
+
 function showFriends() {
+  const requests = el("div", "notification-list");
+  for (const person of home.friend_requests || []) {
+    requests.append(button("Запрос от " + person.name, "sheet-action", () => showFriendRequest(person)));
+  }
   const rows = el("div", "friends-list");
   for (const person of home.friends || []) {
     const row = button("", "friend-row", () => showFriend(person));
@@ -153,8 +183,11 @@ function showFriends() {
     rows.append(row);
   }
   const invite = button("Пригласить друзей", "choice", showInvite);
-  showSheet("Друзья", rows.childElementCount ? rows : el("p", "sheet-caption",
-    "Добавляй райдеров из анкет или приглашай друзей по ссылке."), invite);
+  const content = requests.childElementCount ? [requests] : [];
+  if (rows.childElementCount) content.push(rows);
+  else if (!content.length) content.push(el("p", "sheet-caption",
+    "Добавляй райдеров из анкет или приглашай друзей по ссылке."));
+  showSheet("Друзья", ...content, invite);
 }
 
 function showFriend(person) {
@@ -191,7 +224,7 @@ function showInvite() {
     }
   });
   showSheet("Пригласить друзей", el("p", "sheet-caption",
-    "Друг появится в списке, когда создаст анкету по твоей ссылке."), send, copy);
+    "Когда друг создаст анкету по ссылке, он получит запрос в друзья."), send, copy);
 }
 
 async function shareInvite(link, control) {

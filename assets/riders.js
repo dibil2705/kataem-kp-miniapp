@@ -228,7 +228,8 @@ function discardAsset(key) {
 
 function pruneAssets(state) {
   const allowed = new Set([state.profile, state.candidate, state.next_candidate, state.incoming,
-    ...(state.matches || []), ...(state.rejected || []), ...(state.friends || [])].filter(person => person?.media)
+    ...(state.matches || []), ...(state.rejected || []), ...(state.friends || []),
+    ...(state.friend_requests || [])].filter(person => person?.media)
     .flatMap(person => ["full", "thumb", "avatar"].map(size => mediaKey(person, size))));
   for (const key of mediaCache.keys()) {
     if (!allowed.has(key)) discardAsset(key);
@@ -360,7 +361,7 @@ function portrait(person, small = false, previewOnly = false) {
     try {
       const state = await withDeadline(null, 15000, connectHome);
       const renewed = [state.profile, state.candidate, state.incoming, ...(state.matches || []),
-        ...(state.rejected || []), ...(state.friends || [])]
+        ...(state.rejected || []), ...(state.friends || []), ...(state.friend_requests || [])]
         .find(item => item?.public_id === person.public_id && item.media_version === person.media_version);
       if (!renewed?.video_ticket || !frame.isConnected) throw new Error("Видео недоступно");
       discardAsset(mediaKey(person));
@@ -729,8 +730,8 @@ function renderMeetings() {
 
 function updateActionControls() {
   $("home").toggleAttribute("data-action-pending", loading);
-  for (const control of document.querySelectorAll("#actions button, .admin-remove, .name-row .round-button, .friend-toggle, .resort-save")) {
-    control.disabled = loading;
+  for (const control of document.querySelectorAll("#actions button, .admin-remove, .name-row .round-button, .friend-toggle, .resort-save, .friend-decision")) {
+    control.disabled = loading || control.hasAttribute("data-friend-waiting");
   }
 }
 
@@ -871,9 +872,12 @@ async function act(action, person, extra = {}) {
       link.textContent = "Написать в Telegram";
       showSheet("Взаимно!", el("p", "match-message", match.name + " тоже хочет покататься вместе. Договоритесь о встрече в Telegram."), link);
     } else {
+      const requestMessage = {sent: "Запрос отправлен", incoming: "У тебя уже есть входящий запрос",
+        accepted: "Вы уже в друзьях"}[data.friend_result] || "Запрос отправлен";
       const messages = {like: "Отклик отправлен", block: "Пользователь заблокирован", report: "Жалоба принята",
         reset_match: "Встреча удалена", reset_rejected: "Отклонение отменено",
-        resort: "Курорт обновлён", add_friend: "Райдер добавлен в друзья", remove_friend: "Райдер убран из друзей"};
+        resort: "Курорт обновлён", request_friend: requestMessage, accept_friend: "Вы теперь в друзьях",
+        decline_friend: "Запрос отклонён", remove_friend: "Райдер убран из друзей"};
       if (messages[action]) toast(messages[action]);
     }
   } catch (error) {

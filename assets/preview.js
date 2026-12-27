@@ -5,12 +5,13 @@ let incoming;
 let matches = [];
 let sent = [];
 let friends = [];
+let sentFriendRequests = [];
 
 export function save(profile, file, today) {
   const end = new Date(today + "T12:00:00Z");
   end.setUTCDate(end.getUTCDate() + 7);
   const base = {
-    sport: "ski", level: "middle", style: "piste", resort: "rosa",
+    sport: "ski", level: "middle", style: "piste", resort: "any",
     until: end.toISOString().slice(0, 10), media: "photo",
   };
   if (!own) {
@@ -21,7 +22,7 @@ export function save(profile, file, today) {
       {name: "Артём", age: 34, sport: "snow", style: "freeride", bio: "В Поляне до выходных. Люблю свежий снег."}
     ].map((details, index) => ({
       ...base, ...details, public_id: String(index), image: "assets/rider-" + index + ".webp",
-      resort: profile?.resort && profile.resort !== "any" ? profile.resort : "rosa"
+      resort: profile?.resort || "any"
     }));
     people = examples.slice(0, 3);
     incoming = examples[2];
@@ -42,16 +43,15 @@ export function save(profile, file, today) {
 
 export function state(today) {
   const active = !own.paused && own.until >= today;
-  return {registered: true, today, profile: own, matches, sent, friends,
+  return {registered: true, today, profile: own, matches, sent, friends, sent_friend_requests: sentFriendRequests,
     candidate: active ? people[0] : null, incoming: active ? incoming : null};
 }
 
 export function act({action, target, resort}) {
   if (action === "pause" || action === "resume") own.paused = action === "pause";
   if (action === "resort") own.resort = resort;
-  if (action === "add_friend") {
-    const person = [...people, incoming, ...matches].find(rider => rider?.public_id === target);
-    if (person && !friends.some(friend => friend.public_id === target)) friends = [...friends, person];
+  if (action === "request_friend" && !sentFriendRequests.includes(target)) {
+    sentFriendRequests = [...sentFriendRequests, target];
   }
   if (action === "remove_friend") friends = friends.filter(person => person.public_id !== target);
   if (action === "accept" || action === "decline") {

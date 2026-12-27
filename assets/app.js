@@ -17,8 +17,7 @@ let submitting = false;
 let editing = false;
 let removeSavedMedia = false;
 const previewMode = !isTelegram;
-let resortGroups = [{name: "Красная Поляна", all: "any",
-  zones: {rosa: "Роза Хутор", polyana: "Красная Поляна", gazprom: "Газпром"}}];
+let resortGroups = [{name: "Красная Поляна", all: "any", zones: {}}];
 
 function apiUrl(route, base = activeApiBase) {
   return base ? new URL("api/" + route, base.replace(/\/+$/, "") + "/") : "api/" + route;
@@ -39,7 +38,7 @@ let settings = { today: todayISO, season_end: `${seasonYear}-05-31`, max_video_d
 let options = {
   sport: { ski: "⛷ Лыжи", snow: "🏂 Сноуборд" },
   level: { beginner: "Начинающий", middle: "Средний", advanced: "Продвинутый", expert: "Эксперт" },
-  resort: { rosa: "Роза Хутор", polyana: "Красная Поляна", gazprom: "Газпром", any: "Без разницы" },
+  resort: { any: "Красная Поляна" },
   style: { piste: "По трассам", freeride: "Фрирайд", both: "Фрирайд и по трассам" },
 };
 
@@ -75,15 +74,16 @@ function renderResortField(code, group = resortGroup(code)) {
   region.replaceChildren(new Option("Выбрать курорт", ""),
     ...resortGroups.map(item => new Option(item.name, item.all)));
   region.value = group?.all || "";
-  $("resort-zone-field").hidden = !group;
-  zone.disabled = !group;
+  const zones = Object.entries(group?.zones || {});
+  $("resort-zone-field").hidden = !zones.length;
+  zone.disabled = !zones.length;
   zone.replaceChildren();
-  if (group) {
+  if (zones.length) {
     zone.append(new Option("Любая зона", group.all),
-      ...Object.entries(group.zones).map(([id, name]) => new Option(name, id)));
+      ...zones.map(([id, name]) => new Option(name, id)));
     zone.value = resortGroup(code) === group ? code : group.all;
   }
-  $("resort").value = group ? zone.value : "";
+  $("resort").value = zones.length ? zone.value : group?.all || "";
 }
 
 function formatDate(value) {
