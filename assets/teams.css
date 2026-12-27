@@ -10,6 +10,7 @@
 .team-tabs { margin-bottom: 13px; }
 .team-filters, .team-room-actions { display: grid; gap: 9px; }
 .team-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: 11px; }
+.team-filter-zone { grid-column: 1 / -1; }
 .team-field { display: grid; gap: 5px; font-size: 13px; color: var(--muted); min-width: 0; }
 .team-field input, .team-field select, .team-compose textarea {
   min-width: 0;
@@ -52,6 +53,14 @@
 }
 .team-roster { padding: 13px 15px; border: 1px solid #303036; border-radius: 16px; margin: 0 0 14px; }
 .team-info .team-roster { margin: 0; }
+.team-roster-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.team-invite-button.round-button { width: 44px; height: 44px; flex: none; }
+#home .team-invite-button svg { width: 19px; height: 19px; }
 .team-member {
   display: flex;
   align-items: center;

@@ -104,6 +104,36 @@ window.addEventListener("resize", syncChatViewport);
 window.visualViewport?.addEventListener("resize", syncChatViewport);
 window.visualViewport?.addEventListener("scroll", syncChatViewport);
 
+let keyboardSwipe = null;
+document.addEventListener("touchstart", event => {
+  keyboardSwipe = null;
+  const input = document.activeElement;
+  const form = input?.closest(".team-compose");
+  if (!chatKeyboard || !form || event.touches.length !== 1
+      || event.target.closest?.(".team-chat") !== form.closest(".team-chat") || form.contains(event.target)) return;
+  const touch = event.touches[0];
+  if (touch.clientY >= form.getBoundingClientRect().top) return;
+  keyboardSwipe = {input, form, x: touch.clientX, y: touch.clientY};
+}, {passive: true});
+document.addEventListener("touchmove", event => {
+  if (!keyboardSwipe || event.touches.length !== 1) return;
+  const {input, form, x, y} = keyboardSwipe;
+  const touch = event.touches[0];
+  const distance = touch.clientY - y;
+  if (!chatKeyboard || document.activeElement !== input || distance < -10
+      || Math.abs(touch.clientX - x) > Math.max(24, distance)) {
+    keyboardSwipe = null;
+    return;
+  }
+  if (distance >= 28 && touch.clientY >= form.getBoundingClientRect().bottom - 26) {
+    keyboardSwipe = null;
+    input.blur();
+  }
+}, {passive: true});
+for (const event of ["touchend", "touchcancel"]) {
+  document.addEventListener(event, () => { keyboardSwipe = null; }, {passive: true});
+}
+
 function scrollChatToLatest(log) {
   const composer = log.closest(".team-chat")?.querySelector(".team-compose");
   if (!composer || composer.hidden || !log.isConnected) return;

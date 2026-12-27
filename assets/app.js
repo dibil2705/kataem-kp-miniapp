@@ -2,6 +2,7 @@ const $ = (id) => document.getElementById(id);
 const form = $("form");
 const telegram = window.Telegram?.WebApp;
 const initData = telegram?.initData || "";
+const teamStartToken = /^jointeam_([0-9a-f]{32})$/.exec(new URLSearchParams(initData).get("start_param") || "")?.[1];
 const isTelegram = Boolean(initData);
 const MINI_APP_LINK = "https://t.me/kataem_kp_bot/app?startapp=test&mode=fullscreen";
 const primaryApiBase = window.MINI_APP_API_BASE || "";
@@ -329,7 +330,8 @@ async function submitProfile() {
     const destination = editing ? "profile" : "dashboard";
     editing = false;
     clearMedia();
-    await openTab(destination, updatedHome);
+    if (destination === "dashboard" && updatedHome && teamStartToken) await openTeamInviteLink(updatedHome, teamStartToken);
+    else await openTab(destination, updatedHome);
     try { telegram?.HapticFeedback?.notificationOccurred("success"); } catch { /* Optional feedback. */ }
   } catch (error) {
     setError("submit-error", error.message || "Не удалось сохранить анкету. Попробуй ещё раз.");

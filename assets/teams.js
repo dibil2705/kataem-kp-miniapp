@@ -1,5 +1,5 @@
 let teamSection = "available";
-let teamFilters = {date: "", level: ""};
+let teamFilters = {date: "", level: "", resort: ""};
 let teamList = null;
 let teamRoomId = null;
 let teamRoom = null;
@@ -12,6 +12,7 @@ let teamOrigin = "rooms";
 let teamReadAttempt = null;
 let teamInfoOpen = false;
 let teamChatScroll = null;
+let teamInviteToken = null;
 const teamMemberPlural = new Intl.PluralRules("ru");
 
 function teamRequest(route, params = {}) {
@@ -37,14 +38,16 @@ function clearTeamSelection() {
   teamReadAttempt = null;
   teamInfoOpen = false;
   teamChatScroll = null;
+  teamInviteToken = null;
   teamRevision++;
   teamReading = false;
 }
 
-function openTeam(id, origin = "rooms", data) {
+function openTeam(id, origin = "rooms", data, inviteToken = null) {
   if (teamRoomId !== id) clearTeamSelection();
   teamRoomId = id;
   teamOrigin = origin;
+  teamInviteToken = inviteToken;
   if (tab !== "rooms") void openTab("rooms", data);
   else {
     window.scrollTo(0, 0);
@@ -67,8 +70,9 @@ async function refreshTeams() {
   if (!$("team-content") || teamWriting) return;
   const revision = ++teamRevision;
   teamReading = true;
-  const query = new URLSearchParams(Object.entries(teamFilters).filter(([, value]) => value));
-  const route = teamRoomId ? "teams/" + teamRoomId : "teams?" + query;
+  const filters = {...teamFilters, resort: teamSearchResort()};
+  const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value));
+  const route = teamRoomId ? "teams/" + teamRoomId + teamInviteQuery() : "teams?" + query;
   try {
     const data = await teamRequest(route);
     if (revision !== teamRevision || tab !== "rooms") return;
@@ -95,6 +99,20 @@ async function refreshTeams() {
   }
 }
 
+function teamInviteQuery() {
+  return teamInviteToken ? "?invite=" + encodeURIComponent(teamInviteToken) : "";
+}
+
+async function openTeamInviteLink(data, token) {
+  try {
+    const room = await teamRequest("team-invites/" + token);
+    openTeam(room.id, "messages", data, token);
+  } catch (error) {
+    await openTab("meetings", data, "groups");
+    toast(error.message || "Не удалось открыть приглашение.");
+  }
+}
+
 async function teamOperation(id, operation, payload = {}, onSuccess) {
   if (teamWriting) return;
   teamWriting = true;
@@ -111,6 +129,11 @@ async function teamOperation(id, operation, payload = {}, onSuccess) {
       teamWriting = false;
       openTeamList("mine");
       return data;
+    }
+    if (operation === "join") {
+      home.team_invites = (home.team_invites || []).filter(invite => invite.id !== id);
+      messageNoticesRevision++;
+      updateMessageBadge();
     }
     teamRoom = data;
     teamRoomId = data.id;
@@ -129,6 +152,14 @@ setInterval(() => {
 
 function teamDate(value) {
   return formatDate(value).slice(0, 5);
+}
+
+function teamSearchResort() {
+  const current = home.profile.resort;
+  const group = resortGroup(current);
+  if (!group || !Object.keys(group.zones).length) return "";
+  const selected = teamFilters.resort;
+  return resortGroup(selected) === group ? selected : current;
 }
 
 function teamLevel(level) {
@@ -196,15 +227,27 @@ function renderTeamList(area) {
     }
     date.value = teamFilters.date;
     const level = teamLevelSelect(teamFilters.level, "Любой");
-    for (const [key, select] of [["date", date], ["level", level]]) {
+    const controls = [["date", date], ["level", level]];
+    const group = resortGroup(home.profile.resort);
+    const zones = Object.entries(group?.zones || {});
+    filters.append(teamFields("Дата", date), teamFields("Уровень", level));
+    if (zones.length) {
+      const zone = el("select", "");
+      zone.append(new Option("Все зоны", group.all), ...zones.map(([code, name]) => new Option(name, code)));
+      zone.value = teamSearchResort();
+      const field = teamFields("Зона катания", zone);
+      field.classList.add("team-filter-zone");
+      filters.append(field);
+      controls.push(["resort", zone]);
+    }
+    for (const [key, select] of controls) {
       select.onchange = () => {
         teamFilters[key] = select.value;
         void refreshTeams();
       };
     }
-    filters.append(teamFields("Дата", date), teamFields("Уровень", level));
     area.append(filters);
-    area.append(el("p", "team-location", options.resort[home.profile.resort]));
+    area.append(el("p", "team-location", group?.name || options.resort[home.profile.resort]));
   }
   if (teamError) {
     area.append(el("p", "sheet-caption", teamError), button("Повторить", "choice", refreshTeams));
@@ -347,7 +390,7 @@ function teamChatSubtitle(room) {
 }
 
 function updateTeamInfo(info, room) {
-  const signature = JSON.stringify([room.state, room.members, room.size, room.can_join]);
+  const signature = JSON.stringify([room.state, room.members, room.size, room.can_join, room.invited, room.can_invite]);
   if (info.dataset.signature === signature) return;
   info.dataset.signature = signature;
   const overview = el("div", "team-overview");
@@ -357,7 +400,13 @@ function updateTeamInfo(info, room) {
     el("span", "team-state", {open: "Идёт набор", chat: "Набор завершён", closed: "Команда закрыта"}[room.state]));
   overview.append(groupAvatar(), summary);
   const members = el("section", "team-roster");
-  members.append(el("h3", "sheet-section-title", `Участники · ${room.size} из ${room.capacity}`));
+  const rosterHeading = el("div", "team-roster-heading");
+  rosterHeading.append(el("h3", "sheet-section-title", `Участники · ${room.size} из ${room.capacity}`));
+  if (room.can_invite) {
+    rosterHeading.append(button("Пригласить участников", "round-button team-invite-button",
+      () => showTeamInviteOptions(room), "plus"));
+  }
+  members.append(rosterHeading);
   for (const member of room.members) {
     const name = el("span", "", member.name);
     const item = room.state === "closed" ? el("div", "team-member") : button("", "team-member", () => {
@@ -385,7 +434,7 @@ function updateTeamInfo(info, room) {
     actions.append(el("h3", "sheet-section-title", "Участие в команде"),
       button("Выйти из команды", "choice team-danger", () => confirmTeamExit(room, "leave")));
   } else {
-    const join = button("Присоединиться", "primary", () => teamOperation(room.id, "join"));
+    const join = button("Присоединиться", "primary", () => teamOperation(room.id, "join", {invite: teamInviteToken}));
     join.disabled = !room.can_join;
     actions.append(join);
     if (!room.can_join) {
@@ -393,18 +442,75 @@ function updateTeamInfo(info, room) {
         ? "Для этой команды выбран другой уровень." : "На эту дату ты уже в команде.";
       actions.append(el("p", "sheet-caption", reason));
     }
-    actions.append(el("p", "sheet-caption", "Вступи в команду, чтобы открыть чат."));
+    if (room.invited) actions.append(button("Отклонить приглашение", "choice", () => declineTeamInvitation(room)));
+    else actions.append(el("p", "sheet-caption", "Вступи в команду, чтобы открыть чат."));
   }
   info.append(actions);
+}
+
+function showTeamInviteOptions(room) {
+  const friends = button("Выбрать из друзей", "sheet-action", () => showTeamInviteFriends(room));
+  const share = button("Поделиться ссылкой в Telegram", "sheet-action", async () => {
+    share.disabled = true;
+    try {
+      const {link, title} = await teamRequest(`teams/${room.id}/invite-link`, messageRequest({}));
+      if (share.isConnected) openTelegramShare(link, `Присоединяйся к команде «${title}» в Stoker!`);
+    } catch (error) {
+      toast(error.message || "Не удалось создать ссылку.");
+    } finally {
+      share.disabled = false;
+    }
+  });
+  showSheet("Пригласить в команду", friends, share);
+}
+
+function showTeamInviteFriends(room) {
+  const members = new Set(room.members.map(member => member.public_id));
+  const eligible = (home.friends || []).filter(person => !members.has(person.public_id)
+    && (!room.level || room.level === person.level));
+  const back = button("← Назад", "text-button picker-back", () => showTeamInviteOptions(room));
+  const list = el("div", "friends-list");
+  for (const person of eligible) {
+    const row = button("", "friend-row", async () => {
+      row.disabled = true;
+      try {
+        const {sent} = await teamRequest(`teams/${room.id}/invite-friend`, messageRequest({target: person.public_id}));
+        const status = sent ? "Приглашение отправлено" : "Приглашение уже отправлялось";
+        label.replaceChildren(el("strong", "", person.name), el("span", "", status));
+        row.setAttribute("aria-label", status + " · " + person.name);
+      } catch (error) {
+        row.disabled = false;
+        toast(error.message || "Не удалось отправить приглашение.");
+      }
+    });
+    const label = el("span", "meeting-text");
+    label.append(el("strong", "", person.name));
+    row.setAttribute("aria-label", "Пригласить · " + person.name);
+    row.append(portrait(person, true), label, icon("plus"));
+    list.append(row);
+  }
+  if (!eligible.length) list.append(el("p", "sheet-caption", "Среди друзей пока нет подходящих участников."));
+  showSheet("Пригласить друга", back, list);
+}
+
+async function declineTeamInvitation(room) {
+  try {
+    await teamRequest(`teams/${room.id}/decline-invite`, messageRequest({}));
+    home.team_invites = (home.team_invites || []).filter(invite => invite.id !== room.id);
+    messageNoticesRevision++;
+    openTeamList();
+  } catch (error) {
+    toast(error.message || "Не удалось отклонить приглашение.");
+  }
 }
 
 async function showTeamMember(room, member) {
   const pending = el("p", "sheet-caption", "Загружаем анкету…");
   showSheet("Профиль участника", pending);
   try {
-    const person = await teamRequest(`teams/${room.id}/riders/${member.public_id}`);
+    const person = await teamRequest(`teams/${room.id}/riders/${member.public_id}` + teamInviteQuery());
     if (!pending.isConnected || !sheet.open || teamRoomId !== room.id) return;
-    showRiderSheet(person);
+    showRiderSheet({...person, invite_token: teamInviteToken});
   } catch (error) {
     if (pending.isConnected && sheet.open) pending.textContent = error.message || "Не удалось открыть анкету.";
   }

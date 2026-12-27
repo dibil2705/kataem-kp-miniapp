@@ -39,6 +39,7 @@ function renderDashboard() {
 function updateDashboardNotificationBadge() {
   const dot = view.querySelector(".dashboard-notifications .dashboard-dot");
   if (dot) dot.hidden = !(chatRequests(home).length || home.friend_requests?.length || home.team_notices?.length
+    || home.team_invites?.length
     || home.group_dialogs?.some(room => room.unread) || home.profile.until < home.today);
 }
 
@@ -169,6 +170,7 @@ function fillNotifications(content) {
     if (team.unread) teamNotice(team, team.unread_count > 1
       ? "Непрочитанные сообщения · " + team.unread_count : "Новое сообщение");
   }
+  for (const invite of home.team_invites || []) teamNotice(invite, "Приглашение от " + invite.sender);
   for (const team of home.team_notices || []) {
     const message = team.kind !== "join" ? "Набор завершён" : team.count > 1
       ? "Новые участники · " + team.count : "Новый участник · " + team.name;
@@ -342,8 +344,12 @@ async function shareInvite(link, control) {
     } catch { /* Older clients and transient API failures can use the Telegram share link. */ }
     finally { control.disabled = false; }
   }
-  const share = "https://t.me/share/url?" + new URLSearchParams({url: link, text: INVITE_MESSAGE});
   if (!control.isConnected) return;
+  openTelegramShare(link, INVITE_MESSAGE);
+}
+
+function openTelegramShare(link, text) {
+  const share = "https://t.me/share/url?" + new URLSearchParams({url: link, text});
   if (telegram?.openTelegramLink) telegram.openTelegramLink(share);
   else location.href = share;
 }

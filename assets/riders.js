@@ -263,6 +263,7 @@ async function loadAsset(person, size = "full") {
   entry = {controller, url: null, video: size === "full" && person.media === "video"};
   const query = new URLSearchParams();
   if (person.media_version) query.set("version", person.media_version);
+  if (person.invite_token) query.set("invite", person.invite_token);
   if (size !== "full") query.set("size", size);
   const route = "media/" + person.public_id + "?" + query;
   const fetchBlob = async signal => {
@@ -698,7 +699,7 @@ function renderMeetings() {
   if (home.admin) sections.history = "История";
   const unread = {
     matches: chatRequests(home).length || home.matches.some(person => person.unread),
-    groups: home.group_dialogs?.some(room => room.unread) || home.team_notices?.length,
+    groups: home.group_dialogs?.some(room => room.unread) || home.team_notices?.length || home.team_invites?.length,
   };
   for (const [key, title] of Object.entries(sections)) {
     const filter = button(title, "choice", () => {
@@ -761,12 +762,26 @@ function showChatRequest(person) {
 }
 
 function renderGroupDialogs() {
+  const invites = home.team_invites || [];
+  if (invites.length) {
+    const section = el("section", "chat-requests");
+    section.append(el("h2", "sheet-section-title", "Приглашения в команды"));
+    for (const invite of invites) {
+      const row = button("", "meeting-link chat-request", () => openTeam(invite.id, "messages"));
+      const text = el("span", "meeting-text");
+      text.append(el("strong", "", invite.title), el("span", "", "Приглашение от " + invite.sender));
+      row.setAttribute("aria-label", "Приглашение в команду · " + invite.title);
+      row.append(groupAvatar(), text, icon("chevronNext"));
+      section.append(row);
+    }
+    view.append(section);
+  }
   const groups = [...(home.group_dialogs || [])].sort((a, b) => {
     const activity = room => room.last_message_at || room.date;
     return Number(a.state === "closed") - Number(b.state === "closed")
       || activity(b).localeCompare(activity(a));
   });
-  if (!groups.length) {
+  if (!groups.length && !invites.length) {
     return empty("Пока нет групп", "Чат появится здесь, когда ты создашь команду или вступишь в неё.",
       "Найти команду", () => openTab("rooms"));
   }
@@ -786,6 +801,7 @@ function renderGroupDialogs() {
 
 function updateMessageBadge() {
   document.querySelector(".new-response").hidden = !(chatRequests(home).length || home.team_notices?.length
+    || home.team_invites?.length
     || home.matches.some(person => person.unread) || home.group_dialogs?.some(room => room.unread));
 }
 
@@ -901,6 +917,7 @@ async function act(action, person, extra = {}) {
   if (loading) return;
   stopRefresh();
   const payload = {action, target: person?.public_id, ...extra};
+  if (person?.invite_token) payload.invite = person.invite_token;
   const previous = home;
   const from = tab;
   const advance = !previewMode && from === "search" && ["like", "pass"].includes(action);
@@ -1036,7 +1053,9 @@ async function enterTelegramApp() {
     const room = /^team_([0-9a-f]{16})$/.exec(start)?.[1];
     const requestId = /^request_([0-9a-f]{16})$/.exec(start)?.[1];
     const dialogId = /^dialog_([0-9a-f]{16})$/.exec(start)?.[1];
-    if (room && data.settings?.teams && data.group_dialogs?.some(team => team.id === room)) {
+    if (data.registered && teamStartToken) {
+      await openTeamInviteLink(data, teamStartToken);
+    } else if (room && data.settings?.teams && data.group_dialogs?.some(team => team.id === room)) {
       openTeam(room, "messages", data);
     } else if (data.registered && (requestId || dialogId)) {
       await openTab("meetings", data, "matches");
