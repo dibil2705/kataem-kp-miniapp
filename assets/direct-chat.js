@@ -1,0 +1,129 @@
+let directThread = null;
+
+function openDirectChat(person) {
+  if (!settings.direct_chat) return chatLink(person, "").click();
+  if (tab !== "meetings") void openTab("meetings", undefined, "matches");
+  directThread = {person, draft: {text: "", key: null}, data: null, reading: false, writing: false, error: ""};
+  renderHome({scroll: true});
+  void refreshDirectChat();
+}
+
+function renderDirectChat() {
+  const thread = directThread;
+  const person = thread.person;
+  const heading = el("div", "direct-heading");
+  const profile = button("", "direct-person", () => showRiderSheet(person));
+  profile.setAttribute("aria-label", "Анкета · " + person.name);
+  profile.append(portrait(person, true), el("strong", "", person.name), icon("arrow"));
+  heading.append(profile);
+  if (person.contact) {
+    const telegramLink = chatLink(person, "text-button direct-telegram");
+    telegramLink.textContent = "Telegram";
+    telegramLink.setAttribute("aria-label", "Написать в Telegram · " + person.name);
+    heading.append(telegramLink);
+  }
+  const chat = el("section", "team-chat direct-thread");
+  const status = el("p", "sheet-caption direct-status");
+  const log = el("div", "team-chat-log");
+  log.setAttribute("aria-label", "Личные сообщения");
+  const form = messageComposer("Сообщение", thread.draft, async payload => {
+    if (thread.writing || directThread !== thread || !thread.data) return false;
+    thread.writing = true;
+    try {
+      const data = await teamRequest(directRoute(thread, "/message"), messageRequest(payload));
+      if (directThread !== thread) return true;
+      thread.data = data;
+      thread.error = "";
+      updateDirectChat();
+      return true;
+    } catch (error) {
+      directChatError(thread, error);
+      return false;
+    } finally {
+      thread.writing = false;
+      if (directThread === thread) void markDirectRead(thread);
+    }
+  });
+  chat.append(status, log, form);
+  view.append(button("← К сообщениям", "choice rejected-back", () => openTab("meetings", undefined, "matches")),
+    heading, chat);
+  updateDirectChat();
+}
+
+function directRoute(thread, suffix = "") {
+  return "dialogs/" + thread.person.public_id + suffix;
+}
+
+function directChatError(thread, error) {
+  if (directThread !== thread) return;
+  if (error.status === 404) {
+    home.matches = home.matches.filter(person => person.public_id !== thread.person.public_id);
+    toast(error.message);
+    void openTab("meetings", undefined, "matches");
+    return;
+  }
+  thread.error = error.message || "Не удалось обновить чат.";
+  updateDirectChat();
+}
+
+function updateDirectChat() {
+  const thread = directThread;
+  const chat = view.querySelector(".direct-thread");
+  if (!chat) return;
+  const status = chat.querySelector(".direct-status");
+  status.textContent = thread.error || (thread.data ? "" : "Загружаем чат…");
+  status.hidden = !status.textContent;
+  chat.querySelector("form").hidden = !thread.data;
+  if (!thread.data) return;
+  renderChatMessages(chat.querySelector(".team-chat-log"), thread.data.messages,
+    "Договоритесь, когда покатаетесь вместе.");
+  const summary = home.matches.find(person => person.public_id === thread.person.public_id);
+  const latest = thread.data.messages.at(-1);
+  if (summary && latest && (!summary.last_message_id || summary.last_message_id <= latest.id)) {
+    summary.last_message = latest.body;
+    summary.last_message_at = latest.sent_at;
+    summary.last_message_id = latest.id;
+  }
+}
+
+async function refreshDirectChat() {
+  const thread = directThread;
+  if (!thread || thread.reading || thread.writing || document.hidden) return;
+  thread.reading = true;
+  const previous = thread.data;
+  try {
+    const data = await teamRequest(directRoute(thread));
+    if (directThread !== thread || thread.writing || thread.data !== previous) return;
+    data.read_through = Math.max(data.read_through, previous?.read_through || 0);
+    thread.data = data;
+    thread.error = "";
+    updateDirectChat();
+    void markDirectRead(thread);
+  } catch (error) {
+    if (!thread.writing && thread.data === previous) directChatError(thread, error);
+  } finally {
+    thread.reading = false;
+  }
+}
+
+async function markDirectRead(thread) {
+  const through = thread.data?.messages.at(-1)?.id || 0;
+  if (thread.acknowledging || document.hidden || !through || through <= thread.data.read_through) return;
+  thread.acknowledging = true;
+  try {
+    const result = await teamRequest(directRoute(thread, "/seen"), messageRequest({through}));
+    if (directThread !== thread) return;
+    thread.data.read_through = Math.max(thread.data.read_through, result.read_through);
+    const summary = home.matches.find(person => person.public_id === thread.person.public_id);
+    if (summary?.last_message_id <= result.read_through) summary.unread = false;
+    updateMessageBadge();
+  } catch (error) {
+    if (error.status === 404) directChatError(thread, error);
+  } finally {
+    thread.acknowledging = false;
+  }
+}
+
+setInterval(() => {
+  if (tab === "meetings" && directThread && !document.hidden && !sheet.open) void refreshDirectChat();
+}, 4500);

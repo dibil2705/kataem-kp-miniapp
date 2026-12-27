@@ -113,9 +113,9 @@ function openNotifications() {
 function fillNotifications(content) {
   const rides = [], friends = [], teams = [];
   for (const team of home.team_notices || []) {
-    teams.push(button(team.title + " · чат открыт", "sheet-action", () => {
+    teams.push(button(team.title + " · набор завершён", "sheet-action", () => {
       sheet.close();
-      openTeam(team.id);
+      openTeam(team.id, "messages");
     }));
   }
   if (home.profile.until < home.today) {

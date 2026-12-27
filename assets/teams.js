@@ -7,8 +7,9 @@ let teamRevision = 0;
 let teamReading = false;
 let teamWriting = false;
 let teamError = "";
-let messageDraft = "";
-let messageKey = null;
+let teamDraft = {text: "", key: null};
+let teamOrigin = "rooms";
+let teamReadAttempt = null;
 
 function teamRequest(route, params = {}) {
   return withDeadline(null, 8000, signal => requestAPI(route, {...params, signal}));
@@ -27,15 +28,21 @@ function renderRooms() {
   void refreshTeams();
 }
 
-function openTeam(id) {
-  if (teamRoomId !== id) {
-    teamRoom = null;
-    messageDraft = "";
-    messageKey = null;
-  }
-  teamRoomId = id;
+function clearTeamSelection() {
+  teamRoomId = null;
+  teamRoom = null;
   teamError = "";
+  teamDraft = {text: "", key: null};
+  teamOrigin = "rooms";
+  teamReadAttempt = null;
   teamRevision++;
+  teamReading = false;
+}
+
+function openTeam(id, origin = "rooms") {
+  if (teamRoomId !== id) clearTeamSelection();
+  teamRoomId = id;
+  teamOrigin = origin;
   if (tab !== "rooms") void openTab("rooms");
   else {
     drawTeams();
@@ -44,13 +51,10 @@ function openTeam(id) {
 }
 
 function openTeamList(section = teamSection) {
+  const origin = teamOrigin;
   teamSection = section;
-  teamRoomId = null;
-  teamRoom = null;
-  teamError = "";
-  messageDraft = "";
-  messageKey = null;
-  teamRevision++;
+  clearTeamSelection();
+  if (origin === "messages") return openTab("meetings", undefined, "groups");
   drawTeams();
   void refreshTeams();
 }
@@ -70,6 +74,7 @@ async function refreshTeams() {
     if (teamRoomId) teamRoom = data;
     else teamList = data;
     if (changed) drawTeams();
+    else if (teamRoom?.joined && teamRoom.state !== "closed") updateTeamChat($("team-content"), teamRoom);
   } catch (error) {
     if (revision !== teamRevision || tab !== "rooms") return;
     if (teamRoomId && error.status === 404) {
@@ -97,13 +102,16 @@ async function teamOperation(id, operation, payload = {}, onSuccess) {
       headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)});
     onSuccess?.();
     teamError = "";
-    if (tab !== "rooms" || (id && teamRoomId !== id)) return;
-    teamWriting = false;
-    if (data.left) return openTeamList("mine");
+    if (tab !== "rooms" || (id && teamRoomId !== id)) return data;
+    if (data.left) {
+      teamWriting = false;
+      openTeamList("mine");
+      return data;
+    }
     teamRoom = data;
     teamRoomId = data.id;
-    if (operation === "seen") home.team_notices = (home.team_notices || []).filter(notice => notice.id !== id);
     drawTeams();
+    return data;
   } catch (error) {
     if (operation !== "seen") toast(error.message || "Не удалось сохранить изменение.");
   } finally {
@@ -142,7 +150,8 @@ function drawTeams() {
   const area = $("team-content");
   if (!area) return;
   view.querySelector(".team-create").hidden = Boolean(teamRoomId);
-  if (teamRoomId && teamRoom?.state === "chat" && area.querySelector(".team-chat")?.dataset.team === teamRoomId) {
+  if (teamRoom?.joined && teamRoom.state !== "closed" && area.querySelector(".team-chat")?.dataset.team === teamRoomId) {
+    updateTeamMeta(area, teamRoom);
     updateTeamChat(area, teamRoom);
     return;
   }
@@ -239,7 +248,7 @@ function createTeamWizard() {
     name.placeholder = "Катаемся вместе";
     name.value = draft.title;
     const count = el("select", "");
-    for (let size = 2; size <= 8; size++) count.append(new Option(String(size), String(size)));
+    for (let size = 2; size <= 6; size++) count.append(new Option(String(size), String(size)));
     count.value = String(draft.capacity);
     const back = button("← Назад", "text-button picker-back", () => {
       Object.assign(draft, {title: name.value.trim(), capacity: Number(count.value)});
@@ -258,7 +267,8 @@ function createTeamWizard() {
 }
 
 function renderTeamDetail(area) {
-  area.append(button("← К командам", "choice rejected-back", () => openTeamList()));
+  const backLabel = teamOrigin === "messages" ? "← К сообщениям" : "← К командам";
+  area.append(button(backLabel, "choice rejected-back", () => openTeamList()));
   if (!teamRoom) {
     area.append(el("p", "sheet-caption", teamError || "Загружаем комнату…"));
     if (teamError) area.append(button("Повторить", "choice", refreshTeams));
@@ -267,12 +277,9 @@ function renderTeamDetail(area) {
   const room = teamRoom;
   area.append(el("h2", "team-room-title", room.title),
     el("p", "team-location", [teamDate(room.date), options.resort[room.resort], teamLevel(room.level)].join(" · ")));
-  if (room.state === "closed") {
-    area.append(el("p", "sheet-caption", "Команда закрыта."));
-    return;
-  }
-  if (room.state === "chat") {
-    const leave = button("Выйти", "text-button team-leave", () => confirmTeamExit(room, "leave"));
+  area.append(el("div", "team-meta"));
+  updateTeamMeta(area, room);
+  if (room.joined && room.state !== "closed") {
     const chat = el("section", "team-chat");
     chat.dataset.team = room.id;
     const status = el("p", "sheet-caption team-chat-status");
@@ -280,55 +287,45 @@ function renderTeamDetail(area) {
     const tip = el("div", "team-tip-area");
     const log = el("div", "team-chat-log");
     log.setAttribute("aria-label", "Сообщения команды");
-    const form = el("form", "team-compose");
-    const input = el("textarea", "");
-    input.rows = 1;
-    input.maxLength = 500;
-    input.placeholder = "Сообщение команде";
-    input.setAttribute("aria-label", "Сообщение команде");
-    input.value = messageDraft;
-    const send = button("Отправить", "round-button", null, "send");
-    send.type = "submit";
-    send.disabled = !input.value.trim();
-    input.oninput = () => {
-      messageDraft = input.value;
-      messageKey = null;
-      send.disabled = !input.value.trim();
-    };
-    form.onsubmit = async event => {
-      event.preventDefault();
-      const text = messageDraft.trim();
-      if (!text || teamWriting) return;
-      messageKey ||= window.crypto.randomUUID?.() || `msg-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      send.disabled = true;
-      input.readOnly = true;
-      try {
-        await teamOperation(room.id, "message", {text, key: messageKey}, () => {
-          messageDraft = input.value = "";
-          messageKey = null;
-        });
-      } finally {
-        input.readOnly = false;
-        send.disabled = !input.value.trim();
-      }
-    };
-    form.append(input, send);
-    chat.append(status, tip, log, form);
-    area.append(leave, chat);
+    chat.append(el("h3", "sheet-section-title", "Чат команды"), status, tip, log,
+      messageComposer("Сообщение команде", teamDraft, payload => teamOperation(room.id, "message", payload)));
+    area.append(chat);
     updateTeamChat(area, room);
+  }
+}
+
+function updateTeamMeta(area, room) {
+  const meta = area.querySelector(".team-meta");
+  const signature = JSON.stringify([room.state, room.members, room.size, room.can_join]);
+  if (meta.dataset.signature === signature) return;
+  meta.dataset.signature = signature;
+  if (room.state === "closed") {
+    meta.replaceChildren(el("p", "sheet-caption", "Команда закрыта."));
     return;
   }
   const members = el("div", "team-roster");
-  members.append(el("h3", "sheet-section-title", `Участники · ${room.size} из ${room.capacity}`),
-    ...room.members.map(member => el("p", "", member.name + (member.host ? " · создатель" : ""))));
+  members.append(el("h3", "sheet-section-title", `Участники · ${room.size} из ${room.capacity}`));
+  for (const member of room.members) {
+    const name = el("span", "", member.name);
+    const link = button("", "team-member", () => {
+      if (member.self) showRiderSheet(home.profile, true);
+      else void showTeamMember(room, member);
+    });
+    link.setAttribute("aria-label", "Анкета · " + member.name);
+    link.append(name);
+    const role = [member.host && "Создатель", member.self && "Ты"].filter(Boolean).join(" · ");
+    if (role) link.append(el("small", "", role));
+    link.append(icon("arrow"));
+    members.append(link);
+  }
   const actions = el("div", "team-room-actions");
-  if (room.host) {
-    const start = button("Завершить набор и открыть чат", "primary", () => teamOperation(room.id, "start"));
+  if (room.host && room.state === "open") {
+    const start = button("Завершить набор", "choice", () => teamOperation(room.id, "start"));
     start.disabled = room.size < 2;
-    actions.append(start, button("Отменить комнату", "choice", () => confirmTeamExit(room, "cancel")));
+    actions.append(start, button("Отменить комнату", "text-button", () => confirmTeamExit(room, "cancel")));
   } else if (room.joined) {
-    actions.append(el("p", "sheet-caption", "Чат откроется, когда наберётся команда или создатель завершит набор."),
-      button("Выйти из команды", "choice", () => confirmTeamExit(room, "leave")));
+    if (room.state === "chat") actions.append(el("p", "sheet-caption", "Набор завершён"));
+    actions.append(button("Выйти из команды", "text-button", () => confirmTeamExit(room, "leave")));
   } else {
     const join = button("Присоединиться", "primary", () => teamOperation(room.id, "join"));
     join.disabled = !room.can_join;
@@ -338,8 +335,21 @@ function renderTeamDetail(area) {
         ? "Для этой команды выбран другой уровень." : "На эту дату ты уже в команде.";
       actions.append(el("p", "sheet-caption", reason));
     }
+    actions.append(el("p", "sheet-caption", "Вступи в команду, чтобы открыть чат."));
   }
-  area.append(members, actions);
+  meta.replaceChildren(members, actions);
+}
+
+async function showTeamMember(room, member) {
+  const pending = el("p", "sheet-caption", "Загружаем анкету…");
+  showSheet("Профиль участника", pending);
+  try {
+    const person = await teamRequest(`teams/${room.id}/riders/${member.public_id}`);
+    if (!pending.isConnected || !sheet.open || teamRoomId !== room.id) return;
+    showRiderSheet(person);
+  } catch (error) {
+    if (pending.isConnected && sheet.open) pending.textContent = error.message || "Не удалось открыть анкету.";
+  }
 }
 
 function confirmTeamExit(room, operation) {
@@ -361,23 +371,22 @@ function updateTeamChat(area, room) {
   } else if (!room.travel_tip) tip.replaceChildren();
 
   const log = area.querySelector(".team-chat-log");
-  const signature = JSON.stringify(room.messages);
-  if (signature !== log.dataset.messages) {
-    const atBottom = log.scrollHeight - log.clientHeight - log.scrollTop < 48;
-    const previousLast = log.lastElementChild?.dataset.messageId;
-    log.dataset.messages = signature;
-    const messages = room.messages.map(item => {
-      const bubble = el("article", "team-message" + (item.self ? " own" : ""));
-      bubble.dataset.messageId = item.id;
-      bubble.append(el("strong", "", item.self ? "Ты" : item.name), el("p", "", item.body));
-      return bubble;
+  renderChatMessages(log, room.messages, "Договоритесь, где и во сколько встретитесь.");
+  const through = room.messages.at(-1)?.id || 0;
+  if ((through > (room.read_through || 0) || (room.state === "chat" && !room.seen_chat))
+      && !document.hidden && !teamReadAttempt) {
+    const attempt = {room: room.id, through};
+    teamReadAttempt = attempt;
+    void teamRequest(`teams/${room.id}/seen`, messageRequest({through})).then(data => {
+      if (teamRoom?.id !== attempt.room) return;
+      teamRoom.read_through = Math.max(teamRoom.read_through || 0, data.read_through || 0);
+      teamRoom.seen_chat ||= data.seen_chat;
+      if (data.seen_chat) home.team_notices = (home.team_notices || []).filter(notice => notice.id !== room.id);
+      const dialog = home.group_dialogs?.find(item => item.id === room.id);
+      if (dialog && dialog.last_message_id <= data.read_through) dialog.unread = false;
+      updateMessageBadge();
+    }).catch(() => {}).finally(() => {
+      if (teamReadAttempt === attempt) teamReadAttempt = null;
     });
-    log.replaceChildren(...(messages.length ? messages : [el("p", "sheet-caption",
-      "Чат открыт. Договоритесь, где и во сколько встретитесь.")]));
-    const last = room.messages[room.messages.length - 1];
-    if (atBottom || (last?.self && String(last.id) !== previousLast)) {
-      log.scrollTop = log.scrollHeight;
-    }
   }
-  if (!room.seen_chat && !teamWriting) void teamOperation(room.id, "seen");
 }

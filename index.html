@@ -10,16 +10,18 @@
   <link rel="preload" href="assets/unbounded-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="icon" href="assets/mountain.png">
   <link rel="stylesheet" href="assets/styles.css?v=6fc7e9114171">
-  <link rel="stylesheet" href="assets/riders.css?v=99aeb593e843">
+  <link rel="stylesheet" href="assets/riders.css?v=8dc9463d27dc">
   <link rel="stylesheet" href="assets/dashboard.css?v=f9f3645dd232">
-  <link rel="stylesheet" href="assets/teams.css?v=8cbefc4995fe">
+  <link rel="stylesheet" href="assets/teams.css?v=b57c11fdbcda">
   <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
-  <script defer src="assets/deployment.js?v=64d88b7075e1"></script>
+  <script defer src="assets/deployment.js?v=1d744ea43b6c"></script>
   <script defer src="assets/app.js?v=f32de66b36d1"></script>
   <script defer src="assets/photo-viewer.js?v=96c5efaed779"></script>
-  <script defer src="assets/dashboard.js?v=5993ae9c0056"></script>
-  <script defer src="assets/teams.js?v=f0b4cbef55e4"></script>
-  <script defer src="assets/riders.js?v=d71595b3c2e5"></script>
+  <script defer src="assets/dashboard.js?v=ea6c20c965f8"></script>
+  <script defer src="assets/chat.js?v=784deca55f78"></script>
+  <script defer src="assets/teams.js?v=e7c564bb6cce"></script>
+  <script defer src="assets/direct-chat.js?v=05aee324322c"></script>
+  <script defer src="assets/riders.js?v=9928ccd435c0"></script>
 </head>
 <body>
   <main class="app" id="app">
@@ -144,12 +146,9 @@
             Поиск
           </button>
           <button data-tab="meetings">
-            <svg class="lift" viewBox="0 0 32 32" aria-hidden="true">
-              <path d="M2 7 30 2M13 5l1 3h4l2-4M16 8v3M5 22v-6a5 5 0 0 1 5-5h12a5 5 0 0 1 5 5v6M4 23h24M11 23l-1 5m5-5-1 5m6-5-1 5m5-5-1 5"/>
-              <g fill="currentColor" stroke="none"><circle cx="12" cy="16" r="2.4"/><circle cx="21" cy="16" r="2.4"/><rect x="8.5" y="19" width="7" height="4" rx="2"/><rect x="17.5" y="19" width="7" height="4" rx="2"/></g>
-            </svg>
-            <span class="new-response" hidden aria-label="Новый отклик"></span>
-            Мои встречи
+            <svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5 20.5 3.5 25l5-2.5a11 11 0 0 0 15-3.5 10 10 0 0 0 .5-11 11 11 0 0 0-19 12.5Z"/><path d="M9 13h.1m4.9 0h.1m4.9 0h.1"/></svg>
+            <span class="new-response" hidden aria-label="Есть новые сообщения или отклики"></span>
+            Сообщения
           </button>
         </nav>
       </div>

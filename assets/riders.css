@@ -140,7 +140,6 @@
   border-radius: 8px;
 }
 #home .tabs svg { width: 27px; height: 27px; }
-#home .tabs .lift { width: 32px; height: 32px; margin: -3px 0 -2px; }
 .new-response, .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--notification-dot); }
 .new-response { position: absolute; top: 10px; left: calc(50% + 13px); box-shadow: 0 0 0 2px #000; }
 #actions { display: flex; height: var(--actions-height); padding: 9px var(--gutter) 13px; gap: 10px; }
@@ -183,7 +182,8 @@
 .swipe-mark[data-direction=left] { left: auto; right: 20px; transform: rotate(10deg); }
 .filters { display: flex; gap: 6px; margin-bottom: 20px; }
 .filters button { padding: 0 10px; gap: 6px; flex: auto; min-height: 39px; font-size: 13px; }
-.filters.admin-filters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.filters.message-filters { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+.filters.message-filters button { padding-inline: 3px; white-space: nowrap; gap: 4px; }
 .rejected-open { background: transparent; border: 0; padding: 0; text-align: left; }
 .rejected-back { margin-bottom: 12px; padding-inline: 16px; }
 .video-retry { position: absolute; z-index: 1; bottom: 60px; left: 50%; transform: translateX(-50%); padding-inline: 16px; background: #000c; }
@@ -200,6 +200,8 @@
 }
 .meeting-row.has-remove { gap: 10px; }
 .meeting-row > .meeting-link { display: flex; flex: 1; min-width: 0; color: inherit; gap: 15px; align-items: center; }
+button.meeting-link { border: 0; padding: 0; background: transparent; color: inherit; text-align: left; }
+.meeting-link .dot { flex: none; }
 .meeting-row .admin-remove { flex: none; width: 36px; height: 36px; border: 1px solid #333; background: transparent; color: var(--muted); border-radius: 50%; display: grid; place-items: center; }
 #home .admin-remove svg { width: 17px; height: 17px; }
 .pause-hint {
@@ -217,6 +219,7 @@
   z-index: 6;
 }
 .meeting-text { flex: 1; min-width: 0; display: grid; gap: 5px; overflow-wrap: anywhere; }
+.meeting-link .meeting-text > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .meeting-row span, .meeting-row small { font-size: 13px; color: var(--muted); }
 .avatar { width: 56px; height: 56px; display: grid; place-items: center; overflow: hidden; background: #191919; border-radius: 50%; font-size: 22px; }
 .empty { display: grid; justify-items: center; text-align: center; padding: 13vh 10px 24px; }
