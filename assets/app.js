@@ -17,6 +17,8 @@ let submitting = false;
 let editing = false;
 let removeSavedMedia = false;
 const previewMode = !isTelegram;
+let resortGroups = [{name: "Красная Поляна", all: "any",
+  zones: {rosa: "Роза Хутор", polyana: "Красная Поляна", gazprom: "Газпром"}}];
 
 function apiUrl(route, base = activeApiBase) {
   return base ? new URL("api/" + route, base.replace(/\/+$/, "") + "/") : "api/" + route;
@@ -43,6 +45,7 @@ let options = {
 
 function renderChoices() {
   Object.entries(options).forEach(([field, values]) => {
+    if (field === "resort") return;
     const container = $(`${field}-options`);
     const chosen = form.elements[field]?.value;
     container.replaceChildren();
@@ -60,6 +63,27 @@ function renderChoices() {
       container.append(wrapper);
     });
   });
+}
+
+function resortGroup(code) {
+  return resortGroups.find(group => group.all === code || Object.prototype.hasOwnProperty.call(group.zones, code));
+}
+
+function renderResortField(code, group = resortGroup(code)) {
+  const region = $("resort-group");
+  const zone = $("resort-zone");
+  region.replaceChildren(new Option("Выбрать курорт", ""),
+    ...resortGroups.map(item => new Option(item.name, item.all)));
+  region.value = group?.all || "";
+  $("resort-zone-field").hidden = !group;
+  zone.disabled = !group;
+  zone.replaceChildren();
+  if (group) {
+    zone.append(new Option("Любая зона", group.all),
+      ...Object.entries(group.zones).map(([id, name]) => new Option(name, id)));
+    zone.value = resortGroup(code) === group ? code : group.all;
+  }
+  $("resort").value = group ? zone.value : "";
 }
 
 function formatDate(value) {
@@ -300,7 +324,7 @@ async function submitProfile() {
     } else {
       updatedHome = await requestAPI(editing ? "profile" : "register", {method: editing ? "PUT" : "POST", body: payload});
     }
-    const destination = editing ? "profile" : "search";
+    const destination = editing ? "profile" : "dashboard";
     editing = false;
     clearMedia();
     await openTab(destination, updatedHome);
@@ -324,6 +348,7 @@ function goBack() {
 }
 
 renderChoices();
+renderResortField("");
 updateDates();
 
 $("start").onclick = () => showStep(1);
@@ -331,6 +356,14 @@ $("back").addEventListener("click", goBack);
 $("edit-profile").addEventListener("click", () => showStep(1));
 form.addEventListener("input", () => { updateFieldErrors(); updateNext(); });
 form.addEventListener("change", () => { updateFieldErrors(); updateNext(); });
+$("resort-group").addEventListener("change", event => {
+  renderResortField(event.target.value);
+  updateNext();
+});
+$("resort-zone").addEventListener("change", event => {
+  $("resort").value = event.target.value;
+  updateNext();
+});
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   if ($("next").disabled) return;
@@ -389,6 +422,10 @@ function applySettings(data) {
   settings = { ...settings, ...data };
   $("media-limit").textContent = `Фото до 10 МБ · видео до ${settings.max_video_duration} сек и 30 МБ`;
   if (data.options && JSON.stringify(data.options) !== JSON.stringify(options)) { options = data.options; renderChoices(); }
+  if (data.resort_groups && JSON.stringify(data.resort_groups) !== JSON.stringify(resortGroups)) {
+    resortGroups = data.resort_groups;
+    renderResortField($("resort").value);
+  }
   updateDates();
 }
 

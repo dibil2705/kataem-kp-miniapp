@@ -4,6 +4,7 @@ let people = [];
 let incoming;
 let matches = [];
 let sent = [];
+let friends = [];
 
 export function save(profile, file, today) {
   const end = new Date(today + "T12:00:00Z");
@@ -41,12 +42,18 @@ export function save(profile, file, today) {
 
 export function state(today) {
   const active = !own.paused && own.until >= today;
-  return {registered: true, today, profile: own, matches, sent,
+  return {registered: true, today, profile: own, matches, sent, friends,
     candidate: active ? people[0] : null, incoming: active ? incoming : null};
 }
 
-export function act({action, target}) {
+export function act({action, target, resort}) {
   if (action === "pause" || action === "resume") own.paused = action === "pause";
+  if (action === "resort") own.resort = resort;
+  if (action === "add_friend") {
+    const person = [...people, incoming, ...matches].find(rider => rider?.public_id === target);
+    if (person && !friends.some(friend => friend.public_id === target)) friends = [...friends, person];
+  }
+  if (action === "remove_friend") friends = friends.filter(person => person.public_id !== target);
   if (action === "accept" || action === "decline") {
     if (action === "accept") matches.unshift(incoming);
     people = people.filter(person => person !== incoming);

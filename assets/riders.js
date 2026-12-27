@@ -1,5 +1,5 @@
 let home;
-let tab = "search";
+let tab = "dashboard";
 let meetingSection = "matches";
 let selectedRejected = null;
 let preview;
@@ -38,6 +38,11 @@ const paths = {
   like: "M12 21C9 18 2 13.5 2 8a5.5 5.5 0 0 1 10-3 5.5 5.5 0 0 1 10 3c0 5.5-7 10-10 13Z",
   pause: "M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z",
   arrow: "M5 19 19 5M6 5h13v13",
+  bell: "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0",
+  people: "M14 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-4m-3-12a4 4 0 0 1 0 8M12 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z",
+  share: "M12 15V3m-4 4 4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7",
+  check: "m5 12 4 4L19 6",
+  personPlus: "M14 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M12 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Zm7 1v8m-4-4h8",
 };
 
 function icon(name) {
@@ -223,7 +228,7 @@ function discardAsset(key) {
 
 function pruneAssets(state) {
   const allowed = new Set([state.profile, state.candidate, state.next_candidate, state.incoming,
-    ...(state.matches || []), ...(state.rejected || [])].filter(person => person?.media)
+    ...(state.matches || []), ...(state.rejected || []), ...(state.friends || [])].filter(person => person?.media)
     .flatMap(person => ["full", "thumb", "avatar"].map(size => mediaKey(person, size))));
   for (const key of mediaCache.keys()) {
     if (!allowed.has(key)) discardAsset(key);
@@ -354,7 +359,8 @@ function portrait(person, small = false, previewOnly = false) {
     frame.querySelector(".video-retry")?.remove();
     try {
       const state = await withDeadline(null, 15000, connectHome);
-      const renewed = [state.profile, state.candidate, state.incoming, ...(state.matches || []), ...(state.rejected || [])]
+      const renewed = [state.profile, state.candidate, state.incoming, ...(state.matches || []),
+        ...(state.rejected || []), ...(state.friends || [])]
         .find(item => item?.public_id === person.public_id && item.media_version === person.media_version);
       if (!renewed?.video_ticket || !frame.isConnected) throw new Error("Видео недоступно");
       discardAsset(mediaKey(person));
@@ -491,6 +497,7 @@ function details(person, menu = null) {
   info.append(title, chips);
   if (person.bio) info.append(el("blockquote", "description", person.bio));
   if (person.note) info.append(el("p", "incoming-note", "«" + person.note + "»"));
+  if (tab === "profile") info.append(button("Изменить курорт", "choice profile-resort", showResortPicker));
   return info;
 }
 
@@ -506,10 +513,12 @@ function renderCard(person) {
     }
     const card = el("article", "search-card");
     card.append(picture, details(person, menu));
+    if (!pendingSearch) card.append(friendButton(person));
     enableCardSwipe(card, person);
     view.append(card);
   } else {
     view.append(picture, details(person));
+    if (tab === "meetings" && meetingSection === "inbox") view.append(friendButton(person));
   }
   if (tab === "profile") {
     const {paused, until} = person;
@@ -705,13 +714,13 @@ function renderMeetings() {
       "Найти компанию", () => openTab("search"));
   }
   for (const person of home.matches) {
-    const row = el("div", "meeting-row" + (home.admin ? " has-remove" : ""));
+    const row = el("div", "meeting-row has-remove");
     const content = chatLink(person, "meeting-link");
     const text = el("div", "meeting-text");
     text.append(el("strong", "", person.name), el("span", "", options.resort[person.resort]));
     content.append(portrait(person, true), text, icon("arrow"));
     content.setAttribute("aria-label", "Написать в Telegram · " + person.name);
-    row.append(content);
+    row.append(content, friendButton(person, true));
     if (home.admin) row.append(button("Удалить встречу с " + person.name,
       "admin-remove", () => act("reset_match", person), "pass"));
     view.append(row);
@@ -720,7 +729,7 @@ function renderMeetings() {
 
 function updateActionControls() {
   $("home").toggleAttribute("data-action-pending", loading);
-  for (const control of document.querySelectorAll("#actions button, .admin-remove, .name-row .round-button")) {
+  for (const control of document.querySelectorAll("#actions button, .admin-remove, .name-row .round-button, .friend-toggle, .resort-save")) {
     control.disabled = loading;
   }
 }
@@ -733,11 +742,15 @@ function renderHome({scroll = false} = {}) {
   document.querySelector(".pause-hint")?.remove();
   draggingCard = false;
   actions.classList.toggle("search-actions", tab === "search");
+  const activeTab = ["rooms", "profile"].includes(tab) ? "dashboard" : tab;
   document.querySelectorAll("[data-tab]").forEach(node => {
-    node.setAttribute("aria-current", node.dataset.tab === tab ? "page" : "false");
+    node.setAttribute("aria-current", node.dataset.tab === activeTab ? "page" : "false");
   });
   document.querySelector(".new-response").hidden = !home.incoming;
-  view.append(el("h1", "meetings-title", {profile: "Мой профиль", search: "Поиск", meetings: "Мои встречи"}[tab]));
+  if (tab === "dashboard") renderDashboard();
+  else view.append(el("h1", "meetings-title", {profile: "Мой профиль", search: "Поиск", meetings: "Мои встречи",
+    rooms: "Поиск команд"}[tab]));
+  if (tab === "rooms") renderRooms();
   if (tab === "profile") renderCard(home.profile);
   if (tab === "meetings") renderMeetings();
   if (tab === "search" && !standby()) {
@@ -772,14 +785,14 @@ function stopRefresh() {
   refreshController = null;
 }
 
-async function refreshHome(force = false, quiet = false) {
+async function refreshHome(force = false, quiet = false, {allowSheet = false} = {}) {
   if (previewMode || loading || editing || submitting || draggingCard || photoViewer.open || refreshController || (!force && Date.now() - lastRefresh < REFRESH_INTERVAL)) return;
   const controller = new AbortController();
   refreshController = controller;
   const timeout = setTimeout(() => controller.abort(), 15000);
   try {
     const data = await readHome(controller.signal);
-    if (controller.signal.aborted || $("home").hidden || sheet.open || photoViewer.open || draggingCard) return;
+    if (controller.signal.aborted || $("home").hidden || (sheet.open && !allowSheet) || photoViewer.open || draggingCard) return;
     const changed = JSON.stringify(data) !== JSON.stringify(home);
     updateHome(data);
     if (!home.registered) swapScreen("welcome");
@@ -792,7 +805,7 @@ async function refreshHome(force = false, quiet = false) {
   }
 }
 
-async function openTab(destination, data) {
+async function openTab(destination, data, section) {
   const sameTab = tab === destination && !$("home").hidden;
   if (previewMode) updateHome(preview.state(settings.today));
   else if (data) {
@@ -802,8 +815,8 @@ async function openTab(destination, data) {
   if (!home?.registered) return swapScreen("welcome");
   step = 0;
   telegram?.BackButton?.hide();
-  if (destination === "meetings" && tab !== "meetings") {
-    meetingSection = home.incoming && !home.matches.length ? "inbox" : "matches";
+  if (destination === "meetings" && (section || tab !== "meetings")) {
+    meetingSection = section || (home.incoming && !home.matches.length ? "inbox" : "matches");
     selectedRejected = null;
   }
   tab = destination;
@@ -859,7 +872,8 @@ async function act(action, person, extra = {}) {
       showSheet("Взаимно!", el("p", "match-message", match.name + " тоже хочет покататься вместе. Договоритесь о встрече в Telegram."), link);
     } else {
       const messages = {like: "Отклик отправлен", block: "Пользователь заблокирован", report: "Жалоба принята",
-        reset_match: "Встреча удалена", reset_rejected: "Отклонение отменено"};
+        reset_match: "Встреча удалена", reset_rejected: "Отклонение отменено",
+        resort: "Курорт обновлён", add_friend: "Райдер добавлен в друзья", remove_friend: "Райдер убран из друзей"};
       if (messages[action]) toast(messages[action]);
     }
   } catch (error) {
@@ -887,9 +901,10 @@ async function editOwn() {
   removeSavedMedia = false;
   clearMedia();
   const person = home.profile;
-  for (const key of ["name", "age", "bio", "sport", "level", "style", "resort"]) {
+  for (const key of ["name", "age", "bio", "sport", "level", "style"]) {
     form.elements[key].value = person[key];
   }
+  renderResortField(person.resort);
   seasonSelected = Boolean(person.season && person.until >= home.today);
   $("until").value = seasonSelected ? "" : person.until;
   syncDateChoices();
@@ -928,6 +943,9 @@ document.querySelectorAll("[data-tab]").forEach(node => {
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && !$("home").hidden && !sheet.open && !previewMode) refreshHome(true);
 });
+if (!previewMode) setInterval(() => {
+  if (!document.hidden && !$("home").hidden && !sheet.open && ["dashboard", "meetings"].includes(tab)) refreshHome();
+}, REFRESH_INTERVAL);
 
 async function enterTelegramApp() {
   swapScreen("startup");
@@ -938,7 +956,7 @@ async function enterTelegramApp() {
   const timeout = setTimeout(() => controller.abort(), 15000);
   try {
     const data = await connectHome(controller.signal);
-    await openTab("search", data);
+    await openTab("dashboard", data);
   } catch (error) {
     document.querySelector(".startup-spinner").hidden = true;
     $("startup-message").textContent = error.status === 401 ? "Открой приложение заново из Telegram."
@@ -960,7 +978,7 @@ async function initialize() {
   await settingsReady;
   if (settings.preview && new URLSearchParams(location.search).has("demo")) {
     await savePreview(null, null);
-    await openTab("search");
+    await openTab("dashboard");
   } else if (!settings.preview) {
     $("start").textContent = "Открыть в Telegram";
     $("start").onclick = () => { location.href = MINI_APP_LINK; };

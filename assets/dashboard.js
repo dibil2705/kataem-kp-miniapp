@@ -1,0 +1,214 @@
+function renderDashboard() {
+  const bar = el("div", "dashboard-bar");
+  const identity = el("div", "dashboard-group");
+  const shortcuts = el("div", "dashboard-group");
+  const avatar = button("Мой профиль", "dashboard-avatar", () => openTab("profile"));
+  avatar.textContent = "";
+  avatar.setAttribute("aria-label", "Мой профиль");
+  avatar.append(portrait(home.profile, true));
+
+  const notifications = button("Уведомления", "dashboard-icon", openNotifications, "bell");
+  if (home.incoming || home.profile.until < home.today) notifications.append(el("span", "dashboard-dot"));
+  const friends = button("Друзья", "dashboard-icon", showFriends, "people");
+  const location = button("Выбрать курорт", "dashboard-icon", showResortPicker, "peak");
+  identity.append(avatar, notifications);
+  shortcuts.append(friends, location);
+  bar.append(identity, shortcuts);
+
+  const hero = el("section", "dashboard-hero");
+  const group = resortGroup(home.profile.resort);
+  const zone = group?.zones[home.profile.resort];
+  const activeLocation = button(zone || group?.name || "Выбрать курорт", "dashboard-location", showResortPicker);
+  if (group && zone && group.name !== zone) activeLocation.title = group.name + " · " + zone;
+  activeLocation.prepend(icon("pin"));
+  const title = el("h1", "dashboard-title", "Найди компанию для катания на лыжах и сноуборде");
+  hero.append(activeLocation, title);
+
+  const routes = el("div", "dashboard-routes");
+  routes.append(
+    dashboardRoute("Поиск команд", "Комнаты для групповых выездов", "people", () => openTab("rooms")),
+    dashboardRoute("Поиск райдеров", "Анкеты и взаимные отклики", "like", () => openTab("search"))
+  );
+  const invite = button("Пригласить друзей", "dashboard-invite", showInvite);
+  invite.prepend(icon("share"));
+  invite.append(icon("arrow"));
+  view.append(bar, hero, routes, invite);
+}
+
+function dashboardRoute(title, subtitle, symbol, onClick) {
+  const control = button("", "dashboard-route", onClick);
+  const row = el("div", "dashboard-route-icons");
+  row.append(icon(symbol), icon("arrow"));
+  control.append(row, el("strong", "", title), el("span", "", subtitle));
+  return control;
+}
+
+function showResortPicker() {
+  const current = home.profile.resort;
+  const list = el("div", "picker-list");
+  for (const group of resortGroups) {
+    const item = button(group.name, "choice picker-option", () => showResortZones(group, current));
+    item.setAttribute("aria-pressed", String(resortGroup(current) === group));
+    item.append(icon("arrow"));
+    list.append(item);
+  }
+  showSheet("Выбрать курорт", list);
+}
+
+function showResortZones(group, current) {
+  let selected = resortGroup(current) === group ? current : group.all;
+  const list = el("div", "picker-list");
+  const save = button("Сохранить курорт", "primary resort-save", () => {
+    if (selected === current) sheet.close();
+    else void act("resort", null, {resort: selected});
+  });
+  for (const [code, name] of [[group.all, "Любая зона"], ...Object.entries(group.zones)]) {
+    const item = button(name, "choice picker-option", () => {
+      selected = code;
+      for (const option of list.children) option.setAttribute("aria-pressed", String(option === item));
+    });
+    item.setAttribute("aria-pressed", String(selected === code));
+    list.append(item);
+  }
+  const back = button("← Все курорты", "text-button picker-back", showResortPicker);
+  showSheet(group.name, back, list, save);
+}
+
+function renderRooms() {
+  view.append(el("p", "rooms-caption", "Демо-комнаты · вступление пока недоступно"));
+  const group = resortGroup(home.profile.resort);
+  const zone = group?.zones[home.profile.resort] || group?.name || "На курорте";
+  const rooms = [
+    {name: "Первый подъём", time: "Утро", style: "По трассам", people: "3 / 6"},
+    {name: "Спокойные спуски", time: "День", style: "Для начинающих", people: "2 / 5"},
+    {name: "Вечер на склоне", time: "Вечер", style: "Любой уровень", people: "4 / 8"},
+  ];
+  for (const room of rooms) {
+    const card = el("article", "room-card");
+    const details = el("div", "");
+    details.append(el("h2", "", room.name), el("p", "", [zone, room.time, room.style].join(" · ")));
+    const count = el("span", "room-count", room.people);
+    count.setAttribute("aria-label", "Участники " + room.people);
+    count.prepend(icon("people"));
+    card.append(details, count);
+    view.append(card);
+  }
+}
+
+function openNotifications() {
+  const content = el("div", "notification-list");
+  fillNotifications(content);
+  showSheet("Уведомления", content);
+  void refreshHome(true, true, {allowSheet: true}).then(() => {
+    if (content.isConnected && sheet.open) fillNotifications(content);
+  });
+}
+
+function fillNotifications(content) {
+  const notices = [];
+  if (home.profile.until < home.today) {
+    notices.push(button("Период катания закончился · обновить даты", "sheet-action", () => {
+      sheet.close();
+      void editOwn();
+    }));
+  }
+  if (home.incoming) {
+    notices.push(button(home.incoming.name + " хочет кататься вместе", "sheet-action", () => {
+      sheet.close();
+      void openTab("meetings", undefined, "inbox");
+    }));
+  }
+  for (const match of home.matches.slice(0, 3)) {
+    notices.push(button("Взаимный отклик с " + match.name, "sheet-action", () => {
+      sheet.close();
+      void openTab("meetings", undefined, "matches");
+    }));
+  }
+  content.replaceChildren(...(notices.length
+    ? notices : [el("p", "sheet-caption", "Пока нет важных уведомлений.")]));
+}
+
+function isFriend(person) {
+  return home.friends?.some(friend => friend.public_id === person.public_id) || false;
+}
+
+function friendButton(person, compact = false) {
+  const saved = isFriend(person);
+  const label = saved ? "Убрать из друзей" : "Добавить в друзья";
+  const symbol = saved ? "check" : "personPlus";
+  const control = button(label, compact ? "meeting-friend friend-toggle" : "choice friend-toggle",
+    () => act(saved ? "remove_friend" : "add_friend", person), compact ? symbol : undefined);
+  if (!compact) control.prepend(icon(symbol));
+  return control;
+}
+
+function showFriends() {
+  const rows = el("div", "friends-list");
+  for (const person of home.friends || []) {
+    const row = button("", "friend-row", () => showFriend(person));
+    const text = el("div", "meeting-text");
+    text.append(el("strong", "", person.name),
+      el("span", "", person.friend_source === "invite" ? "По твоему приглашению" : options.resort[person.resort]));
+    row.append(portrait(person, true), text, icon("arrow"));
+    rows.append(row);
+  }
+  const invite = button("Пригласить друзей", "choice", showInvite);
+  showSheet("Друзья", rows.childElementCount ? rows : el("p", "sheet-caption",
+    "Добавляй райдеров из анкет или приглашай друзей по ссылке."), invite);
+}
+
+function showFriend(person) {
+  const back = button("← К друзьям", "text-button picker-back", showFriends);
+  const match = home.matches.find(item => item.public_id === person.public_id);
+  const content = el("div", "friend-preview");
+  content.append(portrait(person), details(person), friendButton(person));
+  if (match) {
+    const link = chatLink(match, "primary");
+    link.textContent = "Написать в Telegram";
+    content.append(link);
+  }
+  showSheet("Профиль друга", back, content);
+}
+
+const INVITE_MESSAGE = "Поедем кататься? Найдём своих на склоне в «Катаем вместе».";
+
+function showInvite() {
+  const link = home.invite_link;
+  if (!link) return showSheet("Пригласить друзей", el("p", "sheet-caption", "Приглашения доступны в Telegram."));
+  const send = button("Поделиться в Telegram", "primary", () => shareInvite(link, send));
+  const copy = button("Скопировать ссылку", "choice", async () => {
+    try {
+      await navigator.clipboard.writeText(link);
+      copy.textContent = "Ссылка скопирована";
+    } catch {
+      const field = el("input", "invite-link");
+      field.value = link;
+      field.readOnly = true;
+      field.setAttribute("aria-label", "Ссылка-приглашение");
+      $("sheet-body").append(field);
+      field.select();
+      copy.hidden = true;
+    }
+  });
+  showSheet("Пригласить друзей", el("p", "sheet-caption",
+    "Друг появится в списке, когда создаст анкету по твоей ссылке."), send, copy);
+}
+
+async function shareInvite(link, control) {
+  if (telegram?.shareMessage && telegram.isVersionAtLeast?.("8.0")) {
+    control.disabled = true;
+    try {
+      const prepared = await withDeadline(null, 6000, signal => requestAPI("invite", {method: "POST", signal}));
+      if (control.isConnected && prepared.id) {
+        telegram.shareMessage(prepared.id);
+        return;
+      }
+      if (!control.isConnected) return;
+    } catch { /* Older clients and transient API failures can use the Telegram share link. */ }
+    finally { control.disabled = false; }
+  }
+  const share = "https://t.me/share/url?" + new URLSearchParams({url: link, text: INVITE_MESSAGE});
+  if (!control.isConnected) return;
+  if (telegram?.openTelegramLink) telegram.openTelegramLink(share);
+  else location.href = share;
+}
