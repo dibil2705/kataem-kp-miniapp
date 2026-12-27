@@ -24,7 +24,7 @@ export function save(profile, file, today) {
       ...base, ...details, public_id: String(index), image: "assets/rider-" + index + ".webp",
       resort: profile?.resort || "any"
     }));
-    people = examples.slice(0, 3);
+    people = examples.slice(0, 2);
     incoming = examples[2];
     matches = [examples[3]];
     own = profile ? { public_id: "self", paused: false } : {

@@ -230,7 +230,7 @@ function discardAsset(key) {
 }
 
 function pruneAssets(state) {
-  const allowed = new Set([state.profile, state.candidate, state.next_candidate, state.incoming,
+  const allowed = new Set([state.profile, state.candidate, state.next_candidate, ...chatRequests(state),
     ...(state.matches || []), ...(state.rejected || []), ...(state.friends || []),
     ...(state.friend_requests || []), ...(state.possible_friends || []), ...(state.history || [])].filter(person => person?.media)
     .flatMap(person => ["full", "thumb", "avatar"].map(size => mediaKey(person, size))));
@@ -363,7 +363,7 @@ function portrait(person, small = false, previewOnly = false) {
     frame.querySelector(".video-retry")?.remove();
     try {
       const state = await withDeadline(null, 15000, connectHome);
-      const renewed = [state.profile, state.candidate, state.incoming, ...(state.matches || []),
+      const renewed = [state.profile, state.candidate, ...chatRequests(state), ...(state.matches || []),
         ...(state.rejected || []), ...(state.friends || []), ...(state.friend_requests || []),
         ...(state.possible_friends || []), ...(state.history || [])]
         .find(item => item?.public_id === person.public_id && item.media_version === person.media_version);
@@ -426,6 +426,7 @@ function showSheet(title, ...children) {
   $("sheet-title").textContent = title;
   $("sheet-body").replaceChildren(...children);
   if (!sheet.open) sheet.showModal();
+  sheet.scrollTop = 0;
 }
 
 function showNote(person) {
@@ -467,26 +468,6 @@ function safetyMenu(person) {
 function profileMenuButton(person) {
   if (!home.profile_safety) return isFriend(person) ? friendMenuButton(person) : null;
   return button("Действия с анкетой", "round-button friend-menu", () => safetyMenu(person), "more");
-}
-
-function chatLink(person, className) {
-  const link = el("a", className);
-  if (previewMode) {
-    link.href = "#";
-    link.onclick = event => {
-      event.preventDefault();
-      toast("В демо используются вымышленные анкеты. Личный чат доступен в Telegram.");
-    };
-  } else {
-    link.href = person.contact;
-    if (person.contact.startsWith("https://t.me/") && telegram?.openTelegramLink) {
-      link.onclick = event => {
-        event.preventDefault();
-        telegram.openTelegramLink(person.contact);
-      };
-    }
-  }
-  return link;
 }
 
 function details(person, menu = null) {
@@ -531,8 +512,7 @@ function renderCard(person) {
     enableCardSwipe(card, person);
     view.append(card);
   } else {
-    view.append(picture, details(person, tab === "meetings" ? profileMenuButton(person) : null));
-    if (tab === "meetings" && meetingSection === "inbox") view.append(friendButton(person));
+    view.append(picture, details(person));
   }
   if (tab === "profile") {
     const {paused, until} = person;
@@ -547,9 +527,6 @@ function renderCard(person) {
       button("Отклик с сообщением", "reaction", () => showNote(person), "note"),
       button("Хочу кататься вместе", "reaction positive", () => act("like", person), "like")
     );
-  } else {
-    actions.append(button("Отклонить", "reaction", () => act("decline", person)),
-      button("Взаимно", "reaction positive", () => act("accept", person)));
   }
 }
 
@@ -716,12 +693,11 @@ function renderMeetings() {
   if (directThread) return renderDirectChat();
   if (!home.admin && meetingSection === "history") meetingSection = "matches";
   const filters = el("div", "filters message-filters");
-  const sections = {matches: "Личные", groups: "Группы", inbox: "Отклики"};
+  const sections = {matches: "Личные", groups: "Группы"};
   if (home.admin) sections.history = "История";
   const unread = {
-    matches: home.matches.some(person => person.unread),
+    matches: chatRequests(home).length || home.matches.some(person => person.unread),
     groups: home.group_dialogs?.some(room => room.unread) || home.team_notices?.length,
-    inbox: home.incoming,
   };
   for (const [key, title] of Object.entries(sections)) {
     const filter = button(title, "choice", () => {
@@ -736,22 +712,17 @@ function renderMeetings() {
   view.append(filters);
   if (meetingSection === "history") return renderReactionHistory();
   if (meetingSection === "groups") return renderGroupDialogs();
-  if (meetingSection === "inbox") {
-    if (standby()) return;
-    if (home.incoming) return renderCard(home.incoming);
-    return empty("Пока нет откликов", "Здесь появятся приглашения покататься.", "Обновить",
-      () => openTab("meetings", undefined, "inbox"));
-  }
-  if (!home.matches.length) {
-    return empty("Пока нет личных чатов", "Диалог появится после взаимного отклика.",
+  const requests = chatRequests(home);
+  if (requests.length) renderChatRequests(requests);
+  if (!home.matches.length && !requests.length) {
+    return empty("Пока нет личных чатов", "Диалог появится, когда запрос на общение примут.",
       "Найти компанию", () => openTab("search"));
   }
   for (const person of home.matches) {
     const row = el("div", "meeting-row has-remove");
-    const content = settings.direct_chat
-      ? button("", "meeting-link", () => openDirectChat(person)) : chatLink(person, "meeting-link");
+    const content = button("", "meeting-link", () => openDirectChat(person));
     const text = el("div", "meeting-text");
-    text.append(el("strong", "", person.name), el("span", "", person.last_message || "Взаимный отклик"));
+    text.append(el("strong", "", person.name), el("span", "", person.last_message || "Можно написать"));
     content.append(portrait(person, true), text, person.unread ? el("span", "dot") : icon("arrow"));
     content.setAttribute("aria-label", "Личный чат · " + person.name + (person.unread ? " · есть новые сообщения" : ""));
     row.append(content, friendButton(person, true));
@@ -759,6 +730,33 @@ function renderMeetings() {
       "admin-remove", () => act("reset_match", person), "pass"));
     view.append(row);
   }
+}
+
+function chatRequests(state) {
+  return state.incoming_requests || (state.incoming ? [state.incoming] : []);
+}
+
+function renderChatRequests(requests) {
+  const section = el("section", "chat-requests");
+  section.append(el("h2", "sheet-section-title", "Запросы на общение"));
+  for (const person of requests) {
+    const row = button("", "meeting-link chat-request", () => showChatRequest(person));
+    const text = el("span", "meeting-text");
+    text.append(el("strong", "", person.name), el("span", "", person.note || "Хочет покататься вместе"));
+    row.setAttribute("aria-label", "Запрос на общение · " + person.name);
+    row.append(portrait(person, true), text, icon("arrow"));
+    section.append(row);
+  }
+  view.append(section);
+}
+
+function showChatRequest(person) {
+  const decisions = el("div", "chat-request-actions");
+  decisions.append(
+    button("Отклонить", "choice chat-decision", () => act("decline", person)),
+    button("Принять", "primary chat-decision", () => act("accept", person))
+  );
+  showSheet("Запрос на общение", decisions, portrait(person), details(person, profileMenuButton(person)));
 }
 
 function renderGroupDialogs() {
@@ -788,14 +786,14 @@ function renderGroupDialogs() {
 }
 
 function updateMessageBadge() {
-  document.querySelector(".new-response").hidden = !(home.incoming || home.team_notices?.length
+  document.querySelector(".new-response").hidden = !(chatRequests(home).length || home.team_notices?.length
     || home.matches.some(person => person.unread) || home.group_dialogs?.some(room => room.unread));
 }
 
 function updateActionControls() {
   $("home").toggleAttribute("data-action-pending", loading);
   for (const control of document.querySelectorAll(
-    "#actions button, .admin-remove, .name-row .round-button, .friend-toggle, .friend-menu, .friend-remove, .resort-save, .friend-decision"
+    "#actions button, .admin-remove, .name-row .round-button, .friend-toggle, .friend-menu, .friend-remove, .resort-save, .friend-decision, .chat-decision"
   )) {
     control.disabled = loading || control.hasAttribute("data-friend-waiting");
   }
@@ -891,8 +889,7 @@ async function openTab(destination, data, section) {
   if (tab === "rooms" && destination !== "rooms") clearTeamSelection();
   telegram?.BackButton?.hide();
   if (destination === "meetings" && (section || tab !== "meetings")) {
-    meetingSection = section || (home.matches.length ? "matches"
-      : home.incoming ? "inbox" : home.group_dialogs?.length ? "groups" : "matches");
+    meetingSection = section || "matches";
     selectedHistory = null;
   }
   tab = destination;
@@ -940,19 +937,15 @@ async function act(action, person, extra = {}) {
     if (tab === from && action === "resume") tab = "search";
     if (tab === from && action === "accept") meetingSection = "matches";
     renderHome();
-    const match = tab === from && ["like", "accept"].includes(action)
-      && home.matches.find(item => item.public_id === person?.public_id);
+    const match = action === "accept" && home.matches.find(item => item.public_id === person?.public_id);
     if (match) {
-      const link = settings.direct_chat ? button("Открыть личный чат", "primary", () => {
-        sheet.close();
-        openDirectChat(match);
-      }) : chatLink(match, "primary");
-      if (!settings.direct_chat) link.textContent = "Написать в Telegram";
-      showSheet("Взаимно!", el("p", "match-message", match.name + " тоже хочет покататься вместе."), link);
+      if (!previewMode) openDirectChat(match);
+      else toast("Запрос принят");
     } else {
       const requestMessage = {sent: "Запрос отправлен", incoming: "У тебя уже есть входящий запрос",
         accepted: "Вы уже в друзьях"}[data.friend_result] || "Запрос отправлен";
-      const messages = {like: "Отклик отправлен", block: "Пользователь заблокирован", report: "Жалоба принята",
+      const messages = {like: "Запрос на общение отправлен", decline: "Запрос отклонён",
+        block: "Пользователь заблокирован", report: "Жалоба принята",
         reset_match: "Совпадение сброшено", reset_rejected: "Отклонение отменено", reset_sent: "Отклик сброшен",
         reset_history: person?.search_blocker ? "Реакция сброшена. " + person.search_blocker : "Анкета снова доступна в поиске",
         resort: "Курорт обновлён", request_friend: requestMessage, accept_friend: "Вы теперь в друзьях",
@@ -1042,8 +1035,16 @@ async function enterTelegramApp() {
     const data = await connectHome(controller.signal);
     const start = new URLSearchParams(initData).get("start_param") || "";
     const room = /^team_([0-9a-f]{16})$/.exec(start)?.[1];
+    const requestId = /^request_([0-9a-f]{16})$/.exec(start)?.[1];
+    const dialogId = /^dialog_([0-9a-f]{16})$/.exec(start)?.[1];
     if (room && data.settings?.teams && data.group_dialogs?.some(team => team.id === room)) {
       openTeam(room, "messages", data);
+    } else if (data.registered && (requestId || dialogId)) {
+      await openTab("meetings", data, "matches");
+      const request = chatRequests(data).find(person => person.public_id === requestId);
+      const dialog = data.matches.find(person => person.public_id === (dialogId || requestId));
+      if (request) showChatRequest(request);
+      else if (dialog) openDirectChat(dialog);
     } else await openTab("dashboard", data);
   } catch (error) {
     document.querySelector(".startup-spinner").hidden = true;

@@ -253,6 +253,9 @@ button.meeting-link { border: 0; padding: 0; background: transparent; color: inh
   margin: auto auto 0;
   border-radius: 28px 28px 0 0;
   padding: 18px var(--gutter) calc(24px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
 }
 #sheet::backdrop { background: #000a; }
 .sheet-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 19px; }

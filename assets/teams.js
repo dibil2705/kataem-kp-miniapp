@@ -45,6 +45,7 @@ function openTeam(id, origin = "rooms", data) {
   teamOrigin = origin;
   if (tab !== "rooms") void openTab("rooms", data);
   else {
+    window.scrollTo(0, 0);
     drawTeams();
     void refreshTeams();
   }
@@ -55,6 +56,7 @@ function openTeamList(section = teamSection) {
   teamSection = section;
   clearTeamSelection();
   if (origin === "messages") return openTab("meetings", undefined, "groups");
+  window.scrollTo(0, 0);
   drawTeams();
   void refreshTeams();
 }
@@ -377,7 +379,8 @@ function updateTeamChat(area, room) {
   } else if (!room.travel_tip) tip.replaceChildren();
 
   const log = area.querySelector(".team-chat-log");
-  renderChatMessages(log, room.messages, "Договоритесь, где и во сколько встретитесь.");
+  renderChatMessages(log, room.messages, "Договоритесь, где и во сколько встретитесь.",
+    {openAtLatest: teamOrigin === "messages"});
   const through = room.messages.at(-1)?.id || 0;
   const joinsThrough = room.last_join_id || 0;
   if ((through > (room.read_through || 0) || joinsThrough > (room.join_read_through || 0)
@@ -387,7 +390,7 @@ function updateTeamChat(area, room) {
     teamReadAttempt = attempt;
     void teamRequest(`teams/${room.id}/seen`, messageRequest({through, joins_through: joinsThrough})).then(data => {
       if (teamRoom?.id !== attempt.room) return;
-      teamNoticesRevision++;
+      messageNoticesRevision++;
       teamRoom.read_through = Math.max(teamRoom.read_through || 0, data.read_through || 0);
       teamRoom.join_read_through = Math.max(teamRoom.join_read_through || 0, data.join_read_through || 0);
       teamRoom.seen_chat ||= data.seen_chat;

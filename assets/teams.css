@@ -91,9 +91,6 @@
   flex-direction: column;
   gap: 8px;
   min-height: 120px;
-  max-height: min(45dvh, 470px);
-  overflow: auto;
-  overscroll-behavior: contain;
   padding: 4px 1px 9px;
 }
 .team-message {
@@ -169,8 +166,21 @@ button.group-dialog {
 .direct-person strong { overflow-wrap: anywhere; }
 .direct-person svg { flex: none; }
 .direct-person .avatar { flex: none; width: 43px; height: 43px; }
-.direct-telegram { flex: none; padding: 10px 4px; font-size: 13px; }
-.direct-thread .team-chat-log { min-height: min(34dvh, 300px); max-height: min(52dvh, 580px); }
+.direct-thread .team-chat-log { min-height: min(34dvh, 300px); }
+.chat-requests { display: grid; gap: 6px; margin-bottom: 14px; }
+button.chat-request {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 12px;
+  border: 1px solid #333;
+  border-radius: 17px;
+  padding: 8px 11px;
+  background: #101013;
+}
+.chat-request .avatar { flex: none; width: 44px; height: 44px; }
+.chat-request .meeting-text > span { color: var(--muted); font-size: 13px; }
+.chat-request-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 
 .sheet-section-title {
   display: flex;

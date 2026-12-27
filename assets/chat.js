@@ -68,9 +68,7 @@ function syncChatViewport() {
     requestAnimationFrame(() => {
       const log = composer.closest(".team-chat")?.querySelector(".team-chat-log");
       if (!log || !composer.contains(document.activeElement)) return;
-      log.scrollTop = log.scrollHeight;
-      const covered = log.getBoundingClientRect().bottom - composer.getBoundingClientRect().top + 8;
-      if (covered > 0) window.scrollBy(0, covered);
+      scrollChatToLatest(log);
     });
   }
   chatKeyboard = keyboard;
@@ -82,10 +80,21 @@ window.addEventListener("resize", syncChatViewport);
 window.visualViewport?.addEventListener("resize", syncChatViewport);
 window.visualViewport?.addEventListener("scroll", syncChatViewport);
 
-function renderChatMessages(log, items, emptyText) {
+function scrollChatToLatest(log) {
+  const composer = log.closest(".team-chat")?.querySelector(".team-compose");
+  if (!composer || composer.hidden || !log.isConnected) return;
+  const covered = log.getBoundingClientRect().bottom - composer.getBoundingClientRect().top + 8;
+  if (covered > 0) window.scrollBy(0, covered);
+}
+
+function renderChatMessages(log, items, emptyText, {openAtLatest = false} = {}) {
   const signature = JSON.stringify(items);
   if (signature === log.dataset.messages) return;
-  const atBottom = log.scrollHeight - log.clientHeight - log.scrollTop < 48;
+  const initial = log.dataset.messages === undefined;
+  const composer = log.closest(".team-chat").querySelector(".team-compose");
+  const logBottom = log.getBoundingClientRect().bottom;
+  const composerTop = composer.getBoundingClientRect().top;
+  const atBottom = logBottom <= composerTop + 48 && logBottom > 0;
   const previousLast = log.lastElementChild?.dataset.messageId;
   log.dataset.messages = signature;
   const messages = items.map(item => {
@@ -102,5 +111,7 @@ function renderChatMessages(log, items, emptyText) {
   });
   log.replaceChildren(...(messages.length ? messages : [el("p", "sheet-caption", emptyText)]));
   const last = items[items.length - 1];
-  if (atBottom || (last?.self && String(last.id) !== previousLast)) log.scrollTop = log.scrollHeight;
+  if (last && (initial ? openAtLatest : atBottom || (last.self && String(last.id) !== previousLast))) {
+    requestAnimationFrame(() => scrollChatToLatest(log));
+  }
 }

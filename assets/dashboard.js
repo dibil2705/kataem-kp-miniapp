@@ -38,7 +38,7 @@ function renderDashboard() {
 
 function updateDashboardNotificationBadge() {
   const dot = view.querySelector(".dashboard-notifications .dashboard-dot");
-  if (dot) dot.hidden = !(home.incoming || home.friend_requests?.length || home.team_notices?.length
+  if (dot) dot.hidden = !(chatRequests(home).length || home.friend_requests?.length || home.team_notices?.length
     || home.group_dialogs?.some(room => room.unread) || home.profile.until < home.today);
 }
 
@@ -115,30 +115,45 @@ function openNotifications() {
   });
 }
 
-let refreshingTeamNotices = false;
-let teamNoticesRevision = 0;
+let refreshingMessageNotices = false;
+let messageNoticesRevision = 0;
 
-async function refreshTeamNotices() {
-  if (refreshingTeamNotices || document.hidden || $("home").hidden || !settings.team_notifications) return;
-  refreshingTeamNotices = true;
-  const revision = teamNoticesRevision;
+function retainMessageMedia(people, previous) {
+  const known = new Map(previous.map(person => [person.public_id, person]));
+  return people.map(person => {
+    const old = known.get(person.public_id);
+    if (old && old.media_version === person.media_version && person.media) {
+      for (const key of ["preview", "avatar", "video_ticket"]) {
+        if (old[key]) person[key] = old[key];
+      }
+    }
+    return person;
+  });
+}
+
+async function refreshMessageNotices() {
+  if (refreshingMessageNotices || document.hidden || $("home").hidden || loading || !settings.team_notifications) return;
+  refreshingMessageNotices = true;
+  const revision = messageNoticesRevision;
+  const previous = home;
   try {
     const data = await teamRequest("team-notifications");
-    if ($("home").hidden || revision !== teamNoticesRevision) return;
-    if (JSON.stringify(data.group_dialogs) === JSON.stringify(home.group_dialogs)
-        && JSON.stringify(data.team_notices) === JSON.stringify(home.team_notices)) return;
-    home.group_dialogs = data.group_dialogs;
-    home.team_notices = data.team_notices;
+    if ($("home").hidden || loading || revision !== messageNoticesRevision || home !== previous) return;
+    if (data.matches) data.matches = retainMessageMedia(data.matches, home.matches);
+    if (data.incoming_requests) data.incoming_requests = retainMessageMedia(data.incoming_requests, chatRequests(home));
+    const changed = Object.entries(data).some(([key, value]) => JSON.stringify(home[key]) !== JSON.stringify(value));
+    if (!changed) return;
+    Object.assign(home, data);
     updateDashboardNotificationBadge();
     updateMessageBadge();
     const content = sheet.open && sheet.querySelector(".notification-list");
     if (content) fillNotifications(content);
-    if (tab === "meetings" && meetingSection === "groups" && !directThread && !sheet.open) renderHome();
+    if (tab === "meetings" && meetingSection !== "history" && !directThread && !sheet.open) renderHome();
   } catch { /* The next refresh will retry without interrupting the current screen. */ }
-  finally { refreshingTeamNotices = false; }
+  finally { refreshingMessageNotices = false; }
 }
 
-setInterval(refreshTeamNotices, 6500);
+setInterval(refreshMessageNotices, 3500);
 
 function fillNotifications(content) {
   const rides = [], friends = [], teams = [];
@@ -165,10 +180,11 @@ function fillNotifications(content) {
       void editOwn();
     }));
   }
-  if (home.incoming) {
-    rides.push(button(home.incoming.name + " хочет кататься вместе", "sheet-action", () => {
+  for (const person of chatRequests(home)) {
+    rides.push(button(person.name + " · запрос на общение", "sheet-action", () => {
       sheet.close();
-      void openTab("meetings", undefined, "inbox");
+      void openTab("meetings", undefined, "matches");
+      showChatRequest(person);
     }));
   }
   for (const person of home.friend_requests || []) {
@@ -177,7 +193,7 @@ function fillNotifications(content) {
   for (const match of home.matches.slice(0, 3)) {
     rides.push(button("Взаимный отклик с " + match.name, "sheet-action", () => {
       sheet.close();
-      void openTab("meetings", undefined, "matches");
+      openDirectChat(match);
     }));
   }
   const groups = [
@@ -281,9 +297,10 @@ function showFriend(person) {
   const content = el("div", "friend-preview");
   content.append(portrait(person), details(person, profileMenuButton(person)));
   if (match) {
-    const link = chatLink(match, "primary");
-    link.textContent = "Написать в Telegram";
-    content.append(link);
+    content.append(button("Открыть личный чат", "primary", () => {
+      sheet.close();
+      openDirectChat(match);
+    }));
   }
   showSheet("Профиль друга", back, content);
 }

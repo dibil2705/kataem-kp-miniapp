@@ -1,7 +1,8 @@
 let directThread = null;
 
 function openDirectChat(person) {
-  if (!settings.direct_chat) return chatLink(person, "").click();
+  if (previewMode || !settings.direct_chat) return toast("Личные чаты доступны в Mini App из Telegram.");
+  meetingSection = "matches";
   if (tab !== "meetings") void openTab("meetings", undefined, "matches");
   directThread = {person, draft: {text: "", key: null}, data: null, reading: false, writing: false, error: ""};
   renderHome({scroll: true});
@@ -16,12 +17,6 @@ function renderDirectChat() {
   profile.setAttribute("aria-label", "Анкета · " + person.name);
   profile.append(portrait(person, true), el("strong", "", person.name), icon("arrow"));
   heading.append(profile);
-  if (person.contact) {
-    const telegramLink = chatLink(person, "text-button direct-telegram");
-    telegramLink.textContent = "Telegram";
-    telegramLink.setAttribute("aria-label", "Написать в Telegram · " + person.name);
-    heading.append(telegramLink);
-  }
   const chat = el("section", "team-chat direct-thread");
   const status = el("p", "sheet-caption direct-status");
   const log = el("div", "team-chat-log");
@@ -76,7 +71,7 @@ function updateDirectChat() {
   chat.querySelector("form").hidden = !thread.data;
   if (!thread.data) return;
   renderChatMessages(chat.querySelector(".team-chat-log"), thread.data.messages,
-    "Договоритесь, когда покатаетесь вместе.");
+    "Договоритесь, когда покатаетесь вместе.", {openAtLatest: true});
   const summary = home.matches.find(person => person.public_id === thread.person.public_id);
   const latest = thread.data.messages.at(-1);
   if (summary && latest && (!summary.last_message_id || summary.last_message_id <= latest.id)) {
@@ -113,6 +108,7 @@ async function markDirectRead(thread) {
   try {
     const result = await teamRequest(directRoute(thread, "/seen"), messageRequest({through}));
     if (directThread !== thread) return;
+    messageNoticesRevision++;
     thread.data.read_through = Math.max(thread.data.read_through, result.read_through);
     const summary = home.matches.find(person => person.public_id === thread.person.public_id);
     if (summary?.last_message_id <= result.read_through) summary.unread = false;
