@@ -10,6 +10,9 @@ let teamError = "";
 let teamDraft = {text: "", key: null};
 let teamOrigin = "rooms";
 let teamReadAttempt = null;
+let teamInfoOpen = false;
+let teamChatScroll = null;
+const teamMemberPlural = new Intl.PluralRules("ru");
 
 function teamRequest(route, params = {}) {
   return withDeadline(null, 8000, signal => requestAPI(route, {...params, signal}));
@@ -17,10 +20,7 @@ function teamRequest(route, params = {}) {
 
 function renderRooms() {
   if (!settings.teams || previewMode) return renderDemoRooms();
-  const heading = el("div", "team-heading");
-  heading.append(view.querySelector("h1"),
-    button("Создать комнату", "round-button team-create", createTeamWizard, "plus"));
-  view.prepend(heading);
+  view.querySelector(".meetings-title")?.remove();
   const area = el("section", "team-content");
   area.id = "team-content";
   view.append(area);
@@ -35,6 +35,8 @@ function clearTeamSelection() {
   teamDraft = {text: "", key: null};
   teamOrigin = "rooms";
   teamReadAttempt = null;
+  teamInfoOpen = false;
+  teamChatScroll = null;
   teamRevision++;
   teamReading = false;
 }
@@ -76,7 +78,7 @@ async function refreshTeams() {
     if (teamRoomId) teamRoom = data;
     else teamList = data;
     if (changed) drawTeams();
-    else if (teamRoom?.joined && teamRoom.state !== "closed") updateTeamChat($("team-content"), teamRoom);
+    else if (hasTeamChat(teamRoom) && !teamInfoOpen) updateTeamChat($("team-content"), teamRoom);
   } catch (error) {
     if (revision !== teamRevision || tab !== "rooms") return;
     if (teamRoomId && error.status === 404) {
@@ -151,10 +153,14 @@ function teamLevelSelect(value, anyLabel) {
 function drawTeams() {
   const area = $("team-content");
   if (!area) return;
-  view.querySelector(".team-create").hidden = Boolean(teamRoomId);
-  if (teamRoom?.joined && teamRoom.state !== "closed" && area.querySelector(".team-chat")?.dataset.team === teamRoomId) {
-    updateTeamMeta(area, teamRoom);
+  const canChat = hasTeamChat(teamRoom);
+  if (canChat && !teamInfoOpen && area.querySelector(".team-chat")?.dataset.team === teamRoomId) {
     updateTeamChat(area, teamRoom);
+    return;
+  }
+  const info = area.querySelector(".team-info");
+  if (teamRoom && (teamInfoOpen || !canChat) && info?.dataset.team === teamRoomId) {
+    updateTeamInfo(info, teamRoom);
     return;
   }
   area.replaceChildren();
@@ -164,6 +170,10 @@ function drawTeams() {
 }
 
 function renderTeamList(area) {
+  const heading = el("div", "team-heading");
+  heading.append(el("h1", "meetings-title", "Поиск команд"),
+    button("Создать комнату", "round-button team-create", createTeamWizard, "plus"));
+  area.append(heading);
   const tabs = el("div", "filters team-tabs");
   for (const [section, label] of [["available", "Поиск"], ["mine", "Мои команды"]]) {
     const control = button(label, "choice", () => openTeamList(section));
@@ -269,68 +279,97 @@ function createTeamWizard() {
   chooseFilters();
 }
 
+function hasTeamChat(room) {
+  return Boolean(room?.joined && room.state !== "closed");
+}
+
+function showTeamInfo(open) {
+  if (open) teamChatScroll = window.scrollY;
+  teamInfoOpen = open;
+  drawTeams();
+  window.scrollTo(0, open ? 0 : teamChatScroll || 0);
+  if (!open) teamChatScroll = null;
+}
+
 function renderTeamDetail(area) {
-  const backLabel = teamOrigin === "messages" ? "← К сообщениям" : "← К командам";
-  area.append(button(backLabel, "choice rejected-back", () => openTeamList()));
+  const backLabel = teamOrigin === "messages" ? "К сообщениям" : "К командам";
+  const back = () => openTeamList();
   if (!teamRoom) {
+    area.append(chatHeader({title: "Команда", backLabel, back}));
     area.append(el("p", "sheet-caption", teamError || "Загружаем комнату…"));
     if (teamError) area.append(button("Повторить", "choice", refreshTeams));
     return;
   }
   const room = teamRoom;
-  area.append(el("h2", "team-room-title", room.title),
-    el("p", "team-location", [teamDate(room.date), options.resort[room.resort], teamLevel(room.level)].join(" · ")));
-  area.append(el("div", "team-meta"));
-  updateTeamMeta(area, room);
-  if (room.joined && room.state !== "closed") {
-    const chat = el("section", "team-chat");
-    chat.dataset.team = room.id;
-    const status = el("p", "sheet-caption team-chat-status");
-    status.hidden = true;
-    const tip = el("div", "team-tip-area");
-    const log = el("div", "team-chat-log");
-    log.setAttribute("aria-label", "Сообщения команды");
-    const header = el("div", "team-chat-heading");
-    header.append(el("h3", "sheet-section-title", "Чат команды"), el("span", "team-recruiting", "Идёт набор"));
-    chat.append(header, status, tip, log,
-      messageComposer("Сообщение команде", teamDraft, payload => teamOperation(room.id, "message", payload)));
-    area.append(chat);
-    updateTeamChat(area, room);
-  }
-}
-
-function updateTeamMeta(area, room) {
-  const meta = area.querySelector(".team-meta");
-  const signature = JSON.stringify([room.state, room.members, room.size, room.can_join]);
-  if (meta.dataset.signature === signature) return;
-  meta.dataset.signature = signature;
-  if (room.state === "closed") {
-    meta.replaceChildren(el("p", "sheet-caption", "Команда закрыта."));
+  if (teamInfoOpen || !hasTeamChat(room)) {
+    const header = hasTeamChat(room)
+      ? chatHeader({title: "О команде", backLabel: "К переписке", back: () => showTeamInfo(false)})
+      : chatHeader({title: "О команде", backLabel, back});
+    const info = el("section", "team-info");
+    info.dataset.team = room.id;
+    area.append(header, info);
+    updateTeamInfo(info, room);
     return;
   }
-  const members = el("div", "team-roster");
+  const subtitle = teamChatSubtitle(room);
+  area.append(chatHeader({title: room.title, subtitle, avatar: groupAvatar(), backLabel, back,
+    openLabel: "Открыть информацию о команде · " + room.title, open: () => showTeamInfo(true)}));
+  const chat = el("section", "team-chat");
+  chat.dataset.team = room.id;
+  const status = el("p", "sheet-caption team-chat-status");
+  status.hidden = true;
+  const log = el("div", "team-chat-log");
+  log.setAttribute("aria-label", "Сообщения команды");
+  chat.append(status, el("div", "team-tip-area"), log,
+    messageComposer("Сообщение команде", teamDraft, payload => teamOperation(room.id, "message", payload)));
+  area.append(chat);
+  updateTeamChat(area, room);
+}
+
+function teamChatSubtitle(room) {
+  if (room.state === "open") return `${room.size} из ${room.capacity} · Идёт набор`;
+  const noun = teamMemberPlural.select(room.size);
+  return room.size + " " + ({one: "участник", few: "участника", many: "участников"}[noun] || "участника");
+}
+
+function updateTeamInfo(info, room) {
+  const signature = JSON.stringify([room.state, room.members, room.size, room.can_join]);
+  if (info.dataset.signature === signature) return;
+  info.dataset.signature = signature;
+  const overview = el("div", "team-overview");
+  const summary = el("div", "team-overview-text");
+  summary.append(el("h2", "team-room-title", room.title),
+    el("p", "team-location", [teamDate(room.date), options.resort[room.resort], teamLevel(room.level)].join(" · ")),
+    el("span", "team-state", {open: "Идёт набор", chat: "Набор завершён", closed: "Команда закрыта"}[room.state]));
+  overview.append(groupAvatar(), summary);
+  const members = el("section", "team-roster");
   members.append(el("h3", "sheet-section-title", `Участники · ${room.size} из ${room.capacity}`));
   for (const member of room.members) {
     const name = el("span", "", member.name);
-    const link = button("", "team-member", () => {
+    const item = room.state === "closed" ? el("div", "team-member") : button("", "team-member", () => {
       if (member.self) showRiderSheet(home.profile, true);
       else void showTeamMember(room, member);
     });
-    link.setAttribute("aria-label", "Анкета · " + member.name);
-    link.append(name);
+    item.append(name);
     const role = [member.host && "Создатель", member.self && "Ты"].filter(Boolean).join(" · ");
-    if (role) link.append(el("small", "", role));
-    link.append(icon("arrow"));
-    members.append(link);
+    if (role) item.append(el("small", "", role));
+    if (room.state !== "closed") {
+      item.setAttribute("aria-label", "Анкета · " + member.name);
+      item.append(icon("chevronNext"));
+    }
+    members.append(item);
   }
-  const actions = el("div", "team-room-actions");
+  info.replaceChildren(overview, members);
+  if (room.state === "closed") return;
+  const actions = el("section", "team-room-actions");
   if (room.host && room.state === "open") {
+    actions.append(el("h3", "sheet-section-title", "Управление командой"));
     const start = button("Завершить набор", "choice", () => teamOperation(room.id, "start"));
     start.disabled = room.size < 2;
-    actions.append(start, button("Отменить комнату", "text-button", () => confirmTeamExit(room, "cancel")));
+    actions.append(start, button("Отменить комнату", "choice team-danger", () => confirmTeamExit(room, "cancel")));
   } else if (room.joined) {
-    if (room.state === "chat") actions.append(el("p", "sheet-caption", "Набор завершён"));
-    actions.append(button("Выйти из команды", "text-button", () => confirmTeamExit(room, "leave")));
+    actions.append(el("h3", "sheet-section-title", "Участие в команде"),
+      button("Выйти из команды", "choice team-danger", () => confirmTeamExit(room, "leave")));
   } else {
     const join = button("Присоединиться", "primary", () => teamOperation(room.id, "join"));
     join.disabled = !room.can_join;
@@ -342,7 +381,7 @@ function updateTeamMeta(area, room) {
     }
     actions.append(el("p", "sheet-caption", "Вступи в команду, чтобы открыть чат."));
   }
-  meta.replaceChildren(members, actions);
+  info.append(actions);
 }
 
 async function showTeamMember(room, member) {
@@ -366,7 +405,9 @@ function confirmTeamExit(room, operation) {
 function updateTeamChat(area, room) {
   const chat = area.querySelector(".team-chat");
   chat.classList.toggle("recruiting", room.state === "open");
-  chat.querySelector(".team-recruiting").hidden = room.state !== "open";
+  const subtitle = area.querySelector(".conversation-subtitle");
+  const label = teamChatSubtitle(room);
+  if (subtitle.textContent !== label) subtitle.textContent = label;
   const status = area.querySelector(".team-chat-status");
   status.hidden = !teamError;
   status.textContent = teamError;
@@ -380,7 +421,7 @@ function updateTeamChat(area, room) {
 
   const log = area.querySelector(".team-chat-log");
   renderChatMessages(log, room.messages, "Договоритесь, где и во сколько встретитесь.",
-    {openAtLatest: teamOrigin === "messages"});
+    {openAtLatest: teamChatScroll === null});
   const through = room.messages.at(-1)?.id || 0;
   const joinsThrough = room.last_join_id || 0;
   if ((through > (room.read_through || 0) || joinsThrough > (room.join_read_through || 0)

@@ -2,6 +2,30 @@ function messageRequest(payload) {
   return {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)};
 }
 
+function chatHeader({title, subtitle, avatar, backLabel, back, openLabel, open}) {
+  const header = el("header", "conversation-header");
+  header.append(button(backLabel, "round-button conversation-back", back, "chevronBack"));
+  const heading = el("h1", "conversation-heading");
+  if (!open) {
+    heading.textContent = title;
+  } else {
+    const target = button("", "conversation-target", open);
+    target.setAttribute("aria-label", openLabel);
+    const text = el("span", "conversation-label");
+    text.append(el("strong", "conversation-name", title), el("span", "conversation-subtitle", subtitle));
+    target.append(avatar, text, icon("chevronNext"));
+    heading.append(target);
+  }
+  header.append(heading);
+  return header;
+}
+
+function groupAvatar() {
+  const avatar = el("span", "group-avatar");
+  avatar.append(icon("people"));
+  return avatar;
+}
+
 function showRiderSheet(person, own = false) {
   const picture = portrait(person);
   const content = [picture, details(person, own ? null : profileMenuButton(person))];

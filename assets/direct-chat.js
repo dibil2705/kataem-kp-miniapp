@@ -4,19 +4,34 @@ function openDirectChat(person) {
   if (previewMode || !settings.direct_chat) return toast("Личные чаты доступны в Mini App из Telegram.");
   meetingSection = "matches";
   if (tab !== "meetings") void openTab("meetings", undefined, "matches");
-  directThread = {person, draft: {text: "", key: null}, data: null, reading: false, writing: false, error: ""};
+  directThread = {person, draft: {text: "", key: null}, data: null, reading: false, writing: false, error: "",
+    profileOpen: false, scrollPosition: null};
   renderHome({scroll: true});
   void refreshDirectChat();
 }
 
 function renderDirectChat() {
   const thread = directThread;
-  const person = thread.person;
-  const heading = el("div", "direct-heading");
-  const profile = button("", "direct-person", () => showRiderSheet(person));
-  profile.setAttribute("aria-label", "Анкета · " + person.name);
-  profile.append(portrait(person, true), el("strong", "", person.name), icon("arrow"));
-  heading.append(profile);
+  const person = home.matches.find(item => item.public_id === thread.person.public_id) || thread.person;
+  if (thread.profileOpen) {
+    const profile = el("section", "conversation-profile");
+    profile.append(portrait(person), details(person, profileMenuButton(person)), friendButton(person));
+    view.append(chatHeader({title: "Профиль собеседника", backLabel: "К переписке", back: () => {
+      thread.profileOpen = false;
+      renderHome();
+      window.scrollTo(0, thread.scrollPosition);
+      thread.scrollPosition = null;
+      void markDirectRead(thread);
+    }}), profile);
+    return;
+  }
+  view.append(chatHeader({title: person.name, subtitle: "Профиль райдера", avatar: portrait(person, true),
+    backLabel: "К сообщениям", back: () => openTab("meetings", undefined, "matches"),
+    openLabel: "Открыть профиль · " + person.name, open: () => {
+      thread.profileOpen = true;
+      thread.scrollPosition = window.scrollY;
+      renderHome({scroll: true});
+    }}));
   const chat = el("section", "team-chat direct-thread");
   const status = el("p", "sheet-caption direct-status");
   const log = el("div", "team-chat-log");
@@ -40,8 +55,7 @@ function renderDirectChat() {
     }
   });
   chat.append(status, log, form);
-  view.append(button("← К сообщениям", "choice rejected-back", () => openTab("meetings", undefined, "matches")),
-    heading, chat);
+  view.append(chat);
   updateDirectChat();
 }
 
@@ -71,7 +85,7 @@ function updateDirectChat() {
   chat.querySelector("form").hidden = !thread.data;
   if (!thread.data) return;
   renderChatMessages(chat.querySelector(".team-chat-log"), thread.data.messages,
-    "Договоритесь, когда покатаетесь вместе.", {openAtLatest: true});
+    "Договоритесь, когда покатаетесь вместе.", {openAtLatest: thread.scrollPosition === null});
   const summary = home.matches.find(person => person.public_id === thread.person.public_id);
   const latest = thread.data.messages.at(-1);
   if (summary && latest && (!summary.last_message_id || summary.last_message_id <= latest.id)) {
@@ -103,7 +117,7 @@ async function refreshDirectChat() {
 
 async function markDirectRead(thread) {
   const through = thread.data?.messages.at(-1)?.id || 0;
-  if (thread.acknowledging || document.hidden || !through || through <= thread.data.read_through) return;
+  if (thread.acknowledging || thread.profileOpen || document.hidden || !through || through <= thread.data.read_through) return;
   thread.acknowledging = true;
   try {
     const result = await teamRequest(directRoute(thread, "/seen"), messageRequest({through}));

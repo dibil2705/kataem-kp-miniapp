@@ -38,6 +38,8 @@ const paths = {
   like: "M12 21C9 18 2 13.5 2 8a5.5 5.5 0 0 1 10-3 5.5 5.5 0 0 1 10 3c0 5.5-7 10-10 13Z",
   pause: "M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z",
   arrow: "M5 19 19 5M6 5h13v13",
+  chevronBack: "m15 5-7 7 7 7",
+  chevronNext: "m9 6 6 6-6 6",
   bell: "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0",
   people: "M14 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-4m-3-12a4 4 0 0 1 0 8M12 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z",
   share: "M12 15V3m-4 4 4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7",
@@ -311,7 +313,7 @@ function warmPhotos() {
 }
 
 function portrait(person, small = false, previewOnly = false) {
-  const frame = el("div", small ? "avatar" : "portrait");
+  const frame = small ? el("span", "avatar") : el("div", "portrait");
   if (small) frame.textContent = person.name[0];
   if (!person.media) {
     if (small) frame.textContent = person.name[0];
@@ -777,9 +779,7 @@ function renderGroupDialogs() {
     const status = room.state === "closed" ? "Закрыта" : room.state === "open" ? "Идёт набор" : "Команда собрана";
     text.append(el("strong", "", room.title),
       el("span", "", room.last_message || [teamDate(room.date), status].join(" · ")));
-    const avatar = el("span", "group-avatar");
-    avatar.append(icon("people"));
-    row.append(avatar, text, unread ? el("span", "dot") : icon("arrow"));
+    row.append(groupAvatar(), text, unread ? el("span", "dot") : icon("arrow"));
     row.setAttribute("aria-label", "Групповой чат · " + room.title + (unread ? " · есть новые сообщения" : ""));
     view.append(row);
   }
@@ -815,7 +815,7 @@ function renderHome({scroll = false} = {}) {
   });
   updateMessageBadge();
   if (tab === "dashboard") renderDashboard();
-  else view.append(el("h1", "meetings-title", {profile: "Мой профиль", search: "Поиск", meetings: "Сообщения",
+  else if (!directThread && !(tab === "rooms" && teamRoomId)) view.append(el("h1", "meetings-title", {profile: "Мой профиль", search: "Поиск", meetings: "Сообщения",
     rooms: roomsFromMessages ? "Сообщения" : "Поиск команд"}[tab]));
   if (tab === "rooms") renderRooms();
   if (tab === "profile") renderCard(home.profile);

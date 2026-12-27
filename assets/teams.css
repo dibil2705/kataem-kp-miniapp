@@ -27,9 +27,31 @@
 .team-room-link strong { display: block; font-size: 16px; overflow-wrap: anywhere; }
 .team-room-link > div > span, .team-location { color: var(--muted); font-size: 13px; }
 .team-room-link > div > span { display: block; margin-top: 5px; }
-.team-room-title { margin: 4px 0; font-size: 23px; overflow-wrap: anywhere; }
+.team-room-title { margin: 0; font-size: 23px; overflow-wrap: anywhere; }
 .team-location { margin: 5px 0 15px; }
+.team-info { display: grid; gap: 14px; padding-top: 5px; }
+.team-overview {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+  padding: 14px;
+  border: 1px solid #2b2b30;
+  border-radius: 17px;
+  background: #101013;
+}
+.team-overview .group-avatar { width: 52px; height: 52px; }
+.team-overview-text { min-width: 0; }
+.team-overview .team-location { margin: 5px 0 8px; overflow-wrap: anywhere; }
+.team-state {
+  display: inline-block;
+  border: 1px solid #3b3b40;
+  border-radius: 18px;
+  padding: 4px 8px;
+  color: #d3d3d6;
+  font-size: 12px;
+}
 .team-roster { padding: 13px 15px; border: 1px solid #303036; border-radius: 16px; margin: 0 0 14px; }
+.team-info .team-roster { margin: 0; }
 .team-member {
   display: flex;
   align-items: center;
@@ -49,27 +71,13 @@
 .team-room-actions { margin: 0 0 12px; }
 .team-room-actions button:disabled { opacity: .48; }
 .team-room-actions .sheet-caption { margin: 0; }
-.team-room-actions .text-button { justify-self: start; min-height: 40px; }
+.team-room-actions .team-danger { color: #ff7771; }
 .team-chat { display: grid; gap: 10px; }
 .team-chat:has(.team-compose:not([hidden])) { margin-bottom: 65px; }
 .team-chat.recruiting {
   border: 1px solid #3b3b40;
   border-radius: 17px;
   padding: 11px 12px 4px;
-}
-.team-chat-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.team-chat-heading .sheet-section-title { margin: 0; }
-.team-recruiting {
-  color: #ccc;
-  border: 1px solid #3b3b40;
-  border-radius: 20px;
-  padding: 4px 8px;
-  font-size: 11px;
 }
 .team-tip-area:empty { display: none; }
 .team-travel-tip {
@@ -147,15 +155,41 @@ button.group-dialog {
   place-items: center;
   width: 49px;
   height: 49px;
-  border-radius: 15px;
+  border-radius: 50%;
   background: #18181c;
 }
-.direct-heading { display: flex; align-items: center; gap: 8px; padding: 6px 0 12px; }
-.direct-person {
+.conversation-header {
+  position: sticky;
+  top: var(--header-height);
+  z-index: 2;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+  min-height: 66px;
+  margin: 0 calc(-1 * var(--gutter)) 12px;
+  padding: 8px var(--gutter);
+  border-bottom: 1px solid #29292e;
+  background: #101012;
+}
+.conversation-back.round-button { width: 43px; height: 43px; flex: none; }
+#home .conversation-back svg { width: 22px; height: 22px; stroke-width: 2.3; }
+.conversation-heading {
   flex: 1;
+  min-width: 0;
+  margin: 0;
+  color: #fff;
+  font-family: inherit;
+  font-size: 17px;
+  font-weight: 680;
+  line-height: 1.2;
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+}
+.conversation-target {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
   min-width: 0;
   padding: 0;
   border: 0;
@@ -163,9 +197,13 @@ button.group-dialog {
   color: #fff;
   text-align: left;
 }
-.direct-person strong { overflow-wrap: anywhere; }
-.direct-person svg { flex: none; }
-.direct-person .avatar { flex: none; width: 43px; height: 43px; }
+.conversation-target :is(.avatar, .group-avatar) { flex: none; width: 46px; height: 46px; }
+.conversation-label { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.conversation-label > span, .conversation-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.conversation-name { font-size: 17px; font-weight: 720; line-height: 1.2; }
+.conversation-subtitle { color: #aaaab2; font-size: 12px; line-height: 1.25; font-weight: 500; }
+#home .conversation-target > svg { width: 16px; height: 16px; color: #aaaab2; }
+.conversation-profile { padding-top: 3px; }
 .direct-thread .team-chat-log { min-height: min(34dvh, 300px); }
 .chat-requests { display: grid; gap: 6px; margin-bottom: 14px; }
 button.chat-request {
