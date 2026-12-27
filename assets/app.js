@@ -17,7 +17,8 @@ let submitting = false;
 let editing = false;
 let removeSavedMedia = false;
 const previewMode = !isTelegram;
-let resortGroups = [{name: "Красная Поляна", all: "any", zones: {}}];
+let resortGroups = [{name: "Красная Поляна", all: "any",
+  zones: {polyana: "КП", rosa: "Роза Хутор", alpika: "Альпика", laura: "Лаура"}}];
 
 function apiUrl(route, base = activeApiBase) {
   return base ? new URL("api/" + route, base.replace(/\/+$/, "") + "/") : "api/" + route;
@@ -38,7 +39,8 @@ let settings = { today: todayISO, season_end: `${seasonYear}-05-31`, max_video_d
 let options = {
   sport: { ski: "⛷ Лыжи", snow: "🏂 Сноуборд" },
   level: { beginner: "Начинающий", middle: "Средний", advanced: "Продвинутый", expert: "Эксперт" },
-  resort: { any: "Красная Поляна" },
+  resort: { any: "Красная Поляна · любая зона", polyana: "Красная Поляна · КП", rosa: "Роза Хутор",
+    alpika: "Красная Поляна · Альпика", laura: "Красная Поляна · Лаура" },
   style: { piste: "По трассам", freeride: "Фрирайд", both: "Фрирайд и по трассам" },
 };
 

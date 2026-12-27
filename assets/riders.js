@@ -43,6 +43,7 @@ const paths = {
   share: "M12 15V3m-4 4 4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7",
   check: "m5 12 4 4L19 6",
   personPlus: "M14 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M12 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Zm7 1v8m-4-4h8",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
 };
 
 function icon(name) {
@@ -452,7 +453,8 @@ function safetyMenu(person) {
   });
   const block = button("Заблокировать", "sheet-action danger", () =>
     showSheet("Заблокировать пользователя?", button("Заблокировать", "primary", () => act("block", person))));
-  showSheet(person.name, report, block);
+  const choices = isFriend(person) ? [removeFriendAction(person), report, block] : [report, block];
+  showSheet(person.name, ...choices);
 }
 
 function chatLink(person, className) {
@@ -730,7 +732,9 @@ function renderMeetings() {
 
 function updateActionControls() {
   $("home").toggleAttribute("data-action-pending", loading);
-  for (const control of document.querySelectorAll("#actions button, .admin-remove, .name-row .round-button, .friend-toggle, .resort-save, .friend-decision")) {
+  for (const control of document.querySelectorAll(
+    "#actions button, .admin-remove, .name-row .round-button, .friend-toggle, .friend-menu, .friend-remove, .resort-save, .friend-decision"
+  )) {
     control.disabled = loading || control.hasAttribute("data-friend-waiting");
   }
 }

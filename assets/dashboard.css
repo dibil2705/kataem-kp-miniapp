@@ -170,7 +170,11 @@
   color: #f4f4f4;
   background: #111113;
   text-align: left;
+  min-width: 0;
 }
+.friend-list-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+#home .friend-menu svg { stroke-width: 3; }
+.friend-status { display: inline-block; margin-top: 13px; color: var(--muted); font-size: 13px; }
 #home .friend-row > svg { margin-left: auto; width: 16px; height: 16px; }
 .friend-preview .portrait { margin-inline: 0; max-height: 36dvh; }
 .friend-preview .primary { display: grid; place-items: center; margin-top: 10px; }
