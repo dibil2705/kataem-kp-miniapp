@@ -172,7 +172,6 @@
   text-align: left;
   min-width: 0;
 }
-.friend-list-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
 #home .friend-menu svg { stroke-width: 3; }
 .friend-status { display: inline-block; margin-top: 13px; color: var(--muted); font-size: 13px; }
 #home .friend-row > svg { margin-left: auto; width: 16px; height: 16px; }

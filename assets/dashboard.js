@@ -170,7 +170,7 @@ function friendMenuButton(person) {
 
 function showFriendRequest(person) {
   const content = el("div", "friend-preview");
-  content.append(portrait(person), details(person));
+  content.append(portrait(person), details(person, profileMenuButton(person)));
   const decisions = el("div", "friend-decisions");
   decisions.append(
     button("Отклонить", "choice friend-decision", () => act("decline_friend", person)),
@@ -186,14 +186,12 @@ function showFriends() {
   }
   const rows = el("div", "friends-list");
   for (const person of home.friends || []) {
-    const item = el("div", "friend-list-item");
     const row = button("", "friend-row", () => showFriend(person));
     const text = el("div", "meeting-text");
     text.append(el("strong", "", person.name),
       el("span", "", person.friend_source === "invite" ? "По твоему приглашению" : options.resort[person.resort]));
     row.append(portrait(person, true), text, icon("arrow"));
-    item.append(row, friendMenuButton(person));
-    rows.append(item);
+    rows.append(row);
   }
   const invite = button("Пригласить друзей", "choice", showInvite);
   const content = requests.childElementCount ? [requests] : [];
@@ -207,7 +205,7 @@ function showFriend(person) {
   const back = button("← К друзьям", "text-button picker-back", showFriends);
   const match = home.matches.find(item => item.public_id === person.public_id);
   const content = el("div", "friend-preview");
-  content.append(portrait(person), details(person, friendMenuButton(person)));
+  content.append(portrait(person), details(person, profileMenuButton(person)));
   if (match) {
     const link = chatLink(match, "primary");
     link.textContent = "Написать в Telegram";

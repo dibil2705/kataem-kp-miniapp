@@ -1,7 +1,7 @@
 let home;
 let tab = "dashboard";
 let meetingSection = "matches";
-let selectedRejected = null;
+let selectedHistory = null;
 let preview;
 let loading = false;
 let pendingSearch = false;
@@ -230,7 +230,7 @@ function discardAsset(key) {
 function pruneAssets(state) {
   const allowed = new Set([state.profile, state.candidate, state.next_candidate, state.incoming,
     ...(state.matches || []), ...(state.rejected || []), ...(state.friends || []),
-    ...(state.friend_requests || [])].filter(person => person?.media)
+    ...(state.friend_requests || []), ...(state.history || [])].filter(person => person?.media)
     .flatMap(person => ["full", "thumb", "avatar"].map(size => mediaKey(person, size))));
   for (const key of mediaCache.keys()) {
     if (!allowed.has(key)) discardAsset(key);
@@ -362,7 +362,7 @@ function portrait(person, small = false, previewOnly = false) {
     try {
       const state = await withDeadline(null, 15000, connectHome);
       const renewed = [state.profile, state.candidate, state.incoming, ...(state.matches || []),
-        ...(state.rejected || []), ...(state.friends || []), ...(state.friend_requests || [])]
+        ...(state.rejected || []), ...(state.friends || []), ...(state.friend_requests || []), ...(state.history || [])]
         .find(item => item?.public_id === person.public_id && item.media_version === person.media_version);
       if (!renewed?.video_ticket || !frame.isConnected) throw new Error("Видео недоступно");
       discardAsset(mediaKey(person));
@@ -457,6 +457,11 @@ function safetyMenu(person) {
   showSheet(person.name, ...choices);
 }
 
+function profileMenuButton(person) {
+  if (!home.profile_safety) return isFriend(person) ? friendMenuButton(person) : null;
+  return button("Действия с анкетой", "round-button friend-menu", () => safetyMenu(person), "more");
+}
+
 function chatLink(person, className) {
   const link = el("a", className);
   if (previewMode) {
@@ -520,7 +525,7 @@ function renderCard(person) {
     enableCardSwipe(card, person);
     view.append(card);
   } else {
-    view.append(picture, details(person));
+    view.append(picture, details(person, tab === "meetings" ? profileMenuButton(person) : null));
     if (tab === "meetings" && meetingSection === "inbox") view.append(friendButton(person));
   }
   if (tab === "profile") {
@@ -659,18 +664,60 @@ function standby() {
   return true;
 }
 
+function renderReactionHistory() {
+  const statuses = {matched: "Взаимный отклик", sent: "Ожидает ответа", skipped: "Пропущен",
+    closed: "Отклик закрыт", declined_incoming: "Входящий отклик отклонён"};
+  const legacyActions = {matched: "reset_match", sent: "reset_sent", skipped: "reset_rejected"};
+  const history = home.history || [
+    ...home.sent.map(person => ({...person, reaction_status: "sent"})),
+    ...home.rejected.map(person => ({...person, reaction_status: "skipped"})),
+    ...home.matches.map(person => ({...person, reaction_status: "matched"}))
+  ];
+  const current = history.find(person => person.public_id === selectedHistory);
+  if (current) {
+    view.append(button("← К истории", "choice rejected-back", () => {
+      selectedHistory = null;
+      renderHome();
+    }), portrait(current), details(current, profileMenuButton(current)));
+    if (current.search_blocker) view.append(el("p", "profile-status", current.search_blocker));
+    return;
+  }
+  if (!history.length) {
+    return empty("История пока пуста", "Здесь появятся пропущенные анкеты, отправленные и взаимные отклики.",
+      "Найти компанию", () => openTab("search"));
+  }
+  for (const person of history) {
+    const row = el("div", "meeting-row history-row has-remove");
+    const open = person.age ? button("", "meeting-link rejected-open", () => {
+      selectedHistory = person.public_id;
+      renderHome({scroll: true});
+    }) : el("div", "meeting-link");
+    const text = el("div", "meeting-text");
+    text.append(el("strong", "", person.name), el("span", "", statuses[person.reaction_status]));
+    if (person.search_blocker) text.append(el("small", "", person.search_blocker));
+    open.append(portrait(person, true), text);
+    if (person.age) {
+      open.setAttribute("aria-label", "Посмотреть анкету " + person.name);
+      open.append(icon("arrow"));
+    }
+    row.append(open, button("Сбросить реакцию для " + person.name, "admin-remove",
+      () => act(home.history ? "reset_history" : legacyActions[person.reaction_status], person), "pass"));
+    view.append(row);
+  }
+}
+
 function renderMeetings() {
-  if (!home.admin && meetingSection === "rejected") meetingSection = "matches";
+  if (!home.admin && meetingSection === "history") meetingSection = "matches";
   const filters = el("div", "filters");
   const sections = {matches: "Встречи", inbox: "Отклики"};
   if (home.admin) {
-    sections.rejected = "Отклонённые";
+    sections.history = "История";
     filters.classList.add("admin-filters");
   }
   for (const [key, title] of Object.entries(sections)) {
     const filter = button(title, "choice", () => {
       meetingSection = key;
-      selectedRejected = null;
+      selectedHistory = null;
       renderHome({scroll: true});
     });
     filter.setAttribute("aria-pressed", String(key === meetingSection));
@@ -678,35 +725,7 @@ function renderMeetings() {
     filters.append(filter);
   }
   view.append(filters);
-  if (meetingSection === "rejected") {
-    const rejected = home.rejected || [];
-    const current = rejected.find(person => person.public_id === selectedRejected);
-    if (current) {
-      view.append(button("← К отклонённым", "choice rejected-back", () => {
-        selectedRejected = null;
-        renderHome();
-      }), portrait(current), details(current));
-      return;
-    }
-    if (!rejected.length) {
-      return empty("Нет отклонённых анкет", "Здесь появятся анкеты, которые ты пропустил.", "Найти компанию", () => openTab("search"));
-    }
-    for (const person of rejected) {
-      const row = el("div", "meeting-row rejected-row has-remove");
-      const open = button("", "meeting-link rejected-open", () => {
-        selectedRejected = person.public_id;
-        renderHome();
-      });
-      open.setAttribute("aria-label", "Посмотреть анкету " + person.name);
-      const text = el("div", "meeting-text");
-      text.append(el("strong", "", person.name), el("span", "", options.resort[person.resort]));
-      open.append(portrait(person, true), text, icon("arrow"));
-      row.append(open, button("Отменить отклонение для " + person.name,
-        "admin-remove", () => act("reset_rejected", person), "pass"));
-      view.append(row);
-    }
-    return;
-  }
+  if (meetingSection === "history") return renderReactionHistory();
   if (meetingSection === "inbox") {
     if (standby()) return;
     if (home.incoming) return renderCard(home.incoming);
@@ -822,7 +841,7 @@ async function openTab(destination, data, section) {
   telegram?.BackButton?.hide();
   if (destination === "meetings" && (section || tab !== "meetings")) {
     meetingSection = section || (home.incoming && !home.matches.length ? "inbox" : "matches");
-    selectedRejected = null;
+    selectedHistory = null;
   }
   tab = destination;
   if ($("home").hidden) swapScreen("home");
@@ -837,7 +856,7 @@ async function act(action, person, extra = {}) {
   const previous = home;
   const from = tab;
   const advance = !previewMode && from === "search" && ["like", "pass"].includes(action);
-  const list = {reset_match: "matches", reset_rejected: "rejected"}[action];
+  const list = {reset_match: "matches", reset_rejected: "rejected", reset_sent: "sent", reset_history: "history"}[action];
   loading = true;
   updateActionControls();
   const animation = animateCardExit(action);
@@ -879,7 +898,8 @@ async function act(action, person, extra = {}) {
       const requestMessage = {sent: "Запрос отправлен", incoming: "У тебя уже есть входящий запрос",
         accepted: "Вы уже в друзьях"}[data.friend_result] || "Запрос отправлен";
       const messages = {like: "Отклик отправлен", block: "Пользователь заблокирован", report: "Жалоба принята",
-        reset_match: "Встреча удалена", reset_rejected: "Отклонение отменено",
+        reset_match: "Встреча удалена", reset_rejected: "Отклонение отменено", reset_sent: "Отклик сброшен",
+        reset_history: person?.search_blocker ? "Реакция сброшена. " + person.search_blocker : "Анкета снова доступна в поиске",
         resort: "Курорт обновлён", request_friend: requestMessage, accept_friend: "Вы теперь в друзьях",
         decline_friend: "Запрос отклонён", remove_friend: "Райдер убран из друзей"};
       if (messages[action]) toast(messages[action]);
