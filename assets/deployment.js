@@ -1,3 +1,3 @@
 window.MINI_APP_API_BASE = "https://elza-hillier-jayde.ngrok-free.dev";
-window.MINI_APP_API_FALLBACK = "https://ab66a33d8634f0.app.lhr.life";
+window.MINI_APP_API_FALLBACK = "https://cc1968b52dbc4d.app.lhr.life";
 window.MINI_APP_API_MANIFEST = "https://api.github.com/repos/dibil2705/kataem-kp-miniapp/contents/assets/connection.json?ref=main";

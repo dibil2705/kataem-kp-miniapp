@@ -77,6 +77,11 @@
 .team-member > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .team-member small { color: var(--muted); font-size: 12px; }
 #home .team-member svg { flex: none; width: 16px; height: 16px; color: var(--muted); }
+.team-reserved { color: #b7b7bf; }
+.team-reserved small { color: #d3d3da; }
+.team-reserved .team-release { width: 40px; height: 40px; flex: none; }
+.team-reservation-caption { margin: 7px 0 0; }
+.team-room-actions .team-reserved-for-you { color: #e3e3e8; }
 .team-room-actions { margin: 0 0 12px; }
 .team-room-actions button:disabled { opacity: .48; }
 .team-room-actions .sheet-caption { margin: 0; }

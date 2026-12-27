@@ -267,8 +267,9 @@ function renderTeamList(area) {
     const content = el("div", "");
     content.append(el("strong", "", room.title),
       el("span", "", [teamDate(room.date), teamLevel(room.level), options.resort[room.resort]].join(" · ")));
+    const available = room.reserved_count ? "Свободно " + room.free_seats : `${room.size} / ${room.capacity}`;
     const summary = el("span", "room-count", room.state === "closed" ? "Закрыта" :
-      room.state === "chat" ? "Чат" : `${room.size} / ${room.capacity}`);
+      room.state === "chat" ? "Чат" : available);
     if (room.state === "open") summary.prepend(icon("people"));
     control.append(content, summary);
     area.append(control);
@@ -384,13 +385,18 @@ function renderTeamDetail(area) {
 }
 
 function teamChatSubtitle(room) {
-  if (room.state === "open") return `${room.size} из ${room.capacity} · Идёт набор`;
+  if (room.state === "open") {
+    const status = room.reserved_count ? "В резерве " + room.reserved_count : "Идёт набор";
+    return `${room.size} из ${room.capacity} · ${status}`;
+  }
   const noun = teamMemberPlural.select(room.size);
   return room.size + " " + ({one: "участник", few: "участника", many: "участников"}[noun] || "участника");
 }
 
 function updateTeamInfo(info, room) {
-  const signature = JSON.stringify([room.state, room.members, room.size, room.can_join, room.invited, room.can_invite]);
+  const reserved = room.reserved_places || [];
+  const signature = JSON.stringify([room.state, room.members, room.size, room.can_join, room.invited, room.can_invite,
+    room.reserved_count, room.reserved_for_you, reserved]);
   if (info.dataset.signature === signature) return;
   info.dataset.signature = signature;
   const overview = el("div", "team-overview");
@@ -422,12 +428,24 @@ function updateTeamInfo(info, room) {
     }
     members.append(item);
   }
+  for (const place of reserved) {
+    const row = el("div", "team-member team-reserved");
+    row.append(el("span", "", place.name), el("small", "", "Забронировано"));
+    if (place.can_cancel) {
+      row.append(button("Снять бронь · " + place.name, "round-button team-release",
+        () => confirmReleaseTeamPlace(room, place), "pass"));
+    }
+    members.append(row);
+  }
+  if (!room.joined && room.reserved_count && !room.reserved_for_you) {
+    members.append(el("p", "sheet-caption team-reservation-caption", "Забронировано мест — " + room.reserved_count));
+  }
   info.replaceChildren(overview, members);
   if (room.state === "closed") return;
   const actions = el("section", "team-room-actions");
   if (room.host && room.state === "open") {
     actions.append(el("h3", "sheet-section-title", "Управление командой"));
-    const start = button("Завершить набор", "choice", () => teamOperation(room.id, "start"));
+    const start = button("Завершить набор", "choice", () => finishTeamRecruiting(room));
     start.disabled = room.size < 2;
     actions.append(start, button("Отменить комнату", "choice team-danger", () => confirmTeamExit(room, "cancel")));
   } else if (room.joined) {
@@ -436,10 +454,12 @@ function updateTeamInfo(info, room) {
   } else {
     const join = button("Присоединиться", "primary", () => teamOperation(room.id, "join", {invite: teamInviteToken}));
     join.disabled = !room.can_join;
+    if (room.reserved_for_you) actions.append(el("p", "sheet-caption team-reserved-for-you", "Для тебя забронировано место."));
     actions.append(join);
     if (!room.can_join) {
       const reason = room.level && room.level !== home.profile.level
-        ? "Для этой команды выбран другой уровень." : "На эту дату ты уже в команде.";
+        ? "Для этой команды выбран другой уровень." : room.free_seats === 0 && !room.reserved_for_you
+          ? "Оставшиеся места забронированы." : "На эту дату ты уже в команде.";
       actions.append(el("p", "sheet-caption", reason));
     }
     if (room.invited) actions.append(button("Отклонить приглашение", "choice", () => declineTeamInvitation(room)));
@@ -465,7 +485,7 @@ function showTeamInviteOptions(room) {
 }
 
 function showTeamInviteFriends(room) {
-  const members = new Set(room.members.map(member => member.public_id));
+  const members = new Set([...room.members, ...(room.reserved_places || [])].map(member => member.public_id));
   const eligible = (home.friends || []).filter(person => !members.has(person.public_id)
     && (!room.level || room.level === person.level));
   const back = button("← Назад", "text-button picker-back", () => showTeamInviteOptions(room));
@@ -475,9 +495,10 @@ function showTeamInviteFriends(room) {
       row.disabled = true;
       try {
         const {sent} = await teamRequest(`teams/${room.id}/invite-friend`, messageRequest({target: person.public_id}));
-        const status = sent ? "Приглашение отправлено" : "Приглашение уже отправлялось";
+        const status = sent ? "Место забронировано" : "Приглашение уже отправлялось";
         label.replaceChildren(el("strong", "", person.name), el("span", "", status));
         row.setAttribute("aria-label", status + " · " + person.name);
+        if (teamRoomId === room.id) void refreshTeams();
       } catch (error) {
         row.disabled = false;
         toast(error.message || "Не удалось отправить приглашение.");
@@ -491,6 +512,19 @@ function showTeamInviteFriends(room) {
   }
   if (!eligible.length) list.append(el("p", "sheet-caption", "Среди друзей пока нет подходящих участников."));
   showSheet("Пригласить друга", back, list);
+}
+
+function confirmReleaseTeamPlace(room, place) {
+  showSheet("Снять бронь?", el("p", "sheet-caption", "Место снова станет доступно, а приглашение будет отменено."),
+    button("Снять бронь", "sheet-action danger", () =>
+      teamOperation(room.id, "cancel-invite", {target: place.public_id}, () => sheet.close())));
+}
+
+function finishTeamRecruiting(room) {
+  if (!room.reserved_count) return teamOperation(room.id, "start");
+  showSheet("Завершить набор?", el("p", "sheet-caption", "Брони и приглашения, на которые ещё не ответили, будут отменены."),
+    button("Завершить набор", "primary", () =>
+      teamOperation(room.id, "start", {release_reservations: true}, () => sheet.close())));
 }
 
 async function declineTeamInvitation(room) {
