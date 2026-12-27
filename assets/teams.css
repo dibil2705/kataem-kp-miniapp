@@ -118,6 +118,18 @@
 .team-message strong { display: block; font-size: 12px; color: #c9c9d2; overflow-wrap: anywhere; }
 .team-message p { margin: 3px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.4; }
 .message-time { display: block; margin-top: 3px; text-align: right; color: #b7b7bf; font-size: 11px; }
+.team-system-message {
+  align-self: center;
+  max-width: 90%;
+  padding: 5px 10px;
+  border: 1px solid #2f2f34;
+  border-radius: 12px;
+  color: #b7b7bf;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.team-system-message p { display: inline; margin: 0; font-size: 12px; }
+.team-system-message .message-time { display: inline; margin-inline-start: 7px; }
 .team-compose {
   position: fixed;
   bottom: var(--nav-height);

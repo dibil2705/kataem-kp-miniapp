@@ -510,7 +510,6 @@ function renderCard(person) {
     }
     const card = el("article", "search-card");
     card.append(picture, details(person, menu));
-    if (!pendingSearch) card.append(friendButton(person));
     enableCardSwipe(card, person);
     view.append(card);
   } else {
@@ -778,7 +777,7 @@ function renderGroupDialogs() {
     const text = el("div", "meeting-text");
     const status = room.state === "closed" ? "Закрыта" : room.state === "open" ? "Идёт набор" : "Команда собрана";
     text.append(el("strong", "", room.title),
-      el("span", "", room.last_message || [teamDate(room.date), status].join(" · ")));
+      el("span", "", room.last_message || [teamDate(room.date), options.resort[room.resort], status].join(" · ")));
     row.append(groupAvatar(), text, unread ? el("span", "dot") : icon("arrow"));
     row.setAttribute("aria-label", "Групповой чат · " + room.title + (unread ? " · есть новые сообщения" : ""));
     view.append(row);

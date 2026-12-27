@@ -238,8 +238,18 @@ function createTeamWizard() {
     void refreshTeams();
     return;
   }
-  const draft = {date: teamList.first_date, level: null, title: "", capacity: 4};
+  const profileResort = home.profile.resort;
+  const resort = resortGroup(profileResort);
+  const zones = Object.entries(resort?.zones || {});
+  const draft = {date: teamList.first_date, level: null, title: "", capacity: 4,
+    resort: zones.length && profileResort === resort.all ? "" : profileResort};
   function chooseFilters() {
+    const zone = zones.length ? el("select", "") : null;
+    if (zone) {
+      zone.required = true;
+      zone.append(new Option("Выбрать зону", ""), ...zones.map(([code, name]) => new Option(name, code)));
+      zone.value = draft.resort;
+    }
     const date = el("input", "");
     date.type = "date";
     date.required = true;
@@ -248,11 +258,14 @@ function createTeamWizard() {
     date.value = draft.date;
     const level = teamLevelSelect(draft.level || "", "Любой");
     const next = button("Дальше", "primary", () => {
+      if (zone && !zone.checkValidity()) return void zone.reportValidity();
       if (!date.value || !date.checkValidity()) return void date.reportValidity();
-      Object.assign(draft, {date: date.value, level: level.value || null});
+      Object.assign(draft, {resort: zone?.value || profileResort, date: date.value, level: level.value || null});
       chooseSize();
     });
-    showSheet("Новая команда · 1/2", el("p", "sheet-caption", options.resort[home.profile.resort]),
+    const location = [el("p", "sheet-caption", resort?.name || options.resort[profileResort])];
+    if (zone) location.push(teamFields("Зона катания", zone));
+    showSheet("Новая команда · 1/2", ...location,
       teamFields("Дата катания", date), teamFields("Уровень команды", level), next);
   }
   function chooseSize() {
@@ -273,7 +286,8 @@ function createTeamWizard() {
       try { await teamOperation(null, null, draft, () => sheet.close()); }
       finally { create.disabled = false; }
     });
-    showSheet("Новая команда · 2/2", back, teamFields("Название комнаты", name),
+    showSheet("Новая команда · 2/2", back, el("p", "sheet-caption", options.resort[draft.resort]),
+      teamFields("Название комнаты", name),
       teamFields("Участников вместе с тобой", count), create);
   }
   chooseFilters();

@@ -122,9 +122,10 @@ function renderChatMessages(log, items, emptyText, {openAtLatest = false} = {}) 
   const previousLast = log.lastElementChild?.dataset.messageId;
   log.dataset.messages = signature;
   const messages = items.map(item => {
-    const bubble = el("article", "team-message" + (item.self ? " own" : ""));
+    const system = item.kind === "leave";
+    const bubble = el("article", system ? "team-system-message" : "team-message" + (item.self ? " own" : ""));
     bubble.dataset.messageId = item.id;
-    if (item.name || item.self) bubble.append(el("strong", "", item.self ? "Ты" : item.name));
+    if (!system && (item.name || item.self)) bubble.append(el("strong", "", item.self ? "Ты" : item.name));
     bubble.append(el("p", "", item.body));
     const timestamp = new Date(item.sent_at.replace(" ", "T") + "Z");
     if (!Number.isNaN(timestamp.getTime())) {
