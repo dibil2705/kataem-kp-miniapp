@@ -37,7 +37,7 @@ const todayISO = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Moscow" })
 const seasonYear = Number(todayISO.slice(0, 4)) + Number(todayISO.slice(5) > "05-31");
 let settings = { today: todayISO, season_end: `${seasonYear}-05-31`, max_video_duration: 15 };
 let options = {
-  sport: { ski: "⛷ Лыжи", snow: "🏂 Сноуборд" },
+  sport: { ski: "⛷ Лыжи", snow: "🏂 Сноуборд", both: "🎿 Лыжи и сноуборд" },
   level: { beginner: "Начинающий", middle: "Средний", advanced: "Продвинутый", expert: "Эксперт" },
   resort: { any: "Красная Поляна · любая зона", polyana: "Красная Поляна · КП", rosa: "Роза Хутор",
     alpika: "Красная Поляна · Альпика", laura: "Красная Поляна · Лаура" },

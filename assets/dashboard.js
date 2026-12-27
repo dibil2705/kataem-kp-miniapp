@@ -8,7 +8,7 @@ function renderDashboard() {
   avatar.append(portrait(home.profile, true));
 
   const notifications = button("Уведомления", "dashboard-icon", openNotifications, "bell");
-  if (home.incoming || home.friend_requests?.length || home.profile.until < home.today) {
+  if (home.incoming || home.friend_requests?.length || home.team_notices?.length || home.profile.until < home.today) {
     notifications.append(el("span", "dashboard-dot"));
   }
   const friends = button("Друзья", "dashboard-icon", showFriends, "people");
@@ -80,7 +80,7 @@ function showResortZones(group, current) {
   showSheet(group.name, back, list, save);
 }
 
-function renderRooms() {
+function renderDemoRooms() {
   view.append(el("p", "rooms-caption", "Демо-комнаты · вступление пока недоступно"));
   const group = resortGroup(home.profile.resort);
   const zone = group?.zones[home.profile.resort] || group?.name || "На курорте";
@@ -111,30 +111,44 @@ function openNotifications() {
 }
 
 function fillNotifications(content) {
-  const notices = [];
+  const rides = [], friends = [], teams = [];
+  for (const team of home.team_notices || []) {
+    teams.push(button(team.title + " · чат открыт", "sheet-action", () => {
+      sheet.close();
+      openTeam(team.id);
+    }));
+  }
   if (home.profile.until < home.today) {
-    notices.push(button("Период катания закончился · обновить даты", "sheet-action", () => {
+    rides.push(button("Период катания закончился · обновить даты", "sheet-action", () => {
       sheet.close();
       void editOwn();
     }));
   }
   if (home.incoming) {
-    notices.push(button(home.incoming.name + " хочет кататься вместе", "sheet-action", () => {
+    rides.push(button(home.incoming.name + " хочет кататься вместе", "sheet-action", () => {
       sheet.close();
       void openTab("meetings", undefined, "inbox");
     }));
   }
   for (const person of home.friend_requests || []) {
-    notices.push(button(person.name + " хочет добавить тебя в друзья", "sheet-action", () => showFriendRequest(person)));
+    friends.push(button(person.name + " хочет добавить тебя в друзья", "sheet-action", () => showFriendRequest(person)));
   }
   for (const match of home.matches.slice(0, 3)) {
-    notices.push(button("Взаимный отклик с " + match.name, "sheet-action", () => {
+    rides.push(button("Взаимный отклик с " + match.name, "sheet-action", () => {
       sheet.close();
       void openTab("meetings", undefined, "matches");
     }));
   }
-  content.replaceChildren(...(notices.length
-    ? notices : [el("p", "sheet-caption", "Пока нет важных уведомлений.")]));
+  const groups = [
+    ["Команды", "people", teams], ["Друзья", "personPlus", friends], ["Катание", "peak", rides]
+  ].filter(([, , items]) => items.length).map(([label, symbol, items]) => {
+    const section = el("section", "notice-group");
+    const heading = el("h3", "sheet-section-title", label);
+    heading.prepend(icon(symbol));
+    section.append(heading, ...items);
+    return section;
+  });
+  content.replaceChildren(...(groups.length ? groups : [el("p", "sheet-caption", "Пока нет важных уведомлений.")]));
 }
 
 function isFriend(person) {
@@ -198,7 +212,26 @@ function showFriends() {
   if (rows.childElementCount) content.push(rows);
   else if (!content.length) content.push(el("p", "sheet-caption",
     "Добавляй райдеров из анкет или приглашай друзей по ссылке."));
+  if (home.possible_friends?.length) {
+    const suggested = el("section", "friends-list");
+    suggested.append(el("h3", "sheet-section-title", "Возможные друзья"));
+    for (const person of home.possible_friends) {
+      const row = button("", "friend-row", () => showTeammate(person));
+      const text = el("div", "meeting-text");
+      text.append(el("strong", "", person.name), el("span", "", "Из прошлой команды"));
+      row.append(portrait(person, true), text, icon("arrow"));
+      suggested.append(row);
+    }
+    content.push(suggested);
+  }
   showSheet("Друзья", ...content, invite);
+}
+
+function showTeammate(person) {
+  const back = button("← К друзьям", "text-button picker-back", showFriends);
+  const content = el("div", "friend-preview");
+  content.append(portrait(person), details(person, profileMenuButton(person)), friendButton(person));
+  showSheet("Профиль райдера", back, content);
 }
 
 function showFriend(person) {

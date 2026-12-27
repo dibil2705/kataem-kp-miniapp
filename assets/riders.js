@@ -44,6 +44,8 @@ const paths = {
   check: "m5 12 4 4L19 6",
   personPlus: "M14 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M12 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Zm7 1v8m-4-4h8",
   more: "M5 12h.01M12 12h.01M19 12h.01",
+  plus: "M12 5v14M5 12h14",
+  send: "m3 11 18-7-7 18-3-8-8-3Zm8 3 10-10",
 };
 
 function icon(name) {
@@ -230,7 +232,7 @@ function discardAsset(key) {
 function pruneAssets(state) {
   const allowed = new Set([state.profile, state.candidate, state.next_candidate, state.incoming,
     ...(state.matches || []), ...(state.rejected || []), ...(state.friends || []),
-    ...(state.friend_requests || []), ...(state.history || [])].filter(person => person?.media)
+    ...(state.friend_requests || []), ...(state.possible_friends || []), ...(state.history || [])].filter(person => person?.media)
     .flatMap(person => ["full", "thumb", "avatar"].map(size => mediaKey(person, size))));
   for (const key of mediaCache.keys()) {
     if (!allowed.has(key)) discardAsset(key);
@@ -362,7 +364,8 @@ function portrait(person, small = false, previewOnly = false) {
     try {
       const state = await withDeadline(null, 15000, connectHome);
       const renewed = [state.profile, state.candidate, state.incoming, ...(state.matches || []),
-        ...(state.rejected || []), ...(state.friends || []), ...(state.friend_requests || []), ...(state.history || [])]
+        ...(state.rejected || []), ...(state.friends || []), ...(state.friend_requests || []),
+        ...(state.possible_friends || []), ...(state.history || [])]
         .find(item => item?.public_id === person.public_id && item.media_version === person.media_version);
       if (!renewed?.video_ticket || !frame.isConnected) throw new Error("Видео недоступно");
       discardAsset(mediaKey(person));
@@ -453,7 +456,11 @@ function safetyMenu(person) {
   });
   const block = button("Заблокировать", "sheet-action danger", () =>
     showSheet("Заблокировать пользователя?", button("Заблокировать", "primary", () => act("block", person))));
-  const choices = isFriend(person) ? [removeFriendAction(person), report, block] : [report, block];
+  const choices = [report, block];
+  if (isFriend(person)) choices.unshift(removeFriendAction(person));
+  if (home.possible_friends?.some(rider => rider.public_id === person.public_id)) {
+    choices.unshift(button("Убрать из возможных друзей", "sheet-action friend-remove", () => act("dismiss_teammate", person)));
+  }
   showSheet(person.name, ...choices);
 }
 
@@ -493,7 +500,7 @@ function details(person, menu = null) {
   const until = person.season ? "До конца сезона" : "До " + formatDate(person.until);
   const items = [
     ["pin", options.resort[person.resort]],
-    [person.sport, person.sport === "ski" ? "Лыжи" : "Сноуборд"],
+    [person.sport === "snow" ? "snow" : "ski", {ski: "Лыжи", snow: "Сноуборд", both: "Лыжи и сноуборд"}[person.sport]],
     ["level", options.level[person.level] + " уровень"],
     ["peak", options.style[person.style]], ["date", until]
   ];
@@ -820,7 +827,7 @@ async function refreshHome(force = false, quiet = false, {allowSheet = false} = 
     const changed = JSON.stringify(data) !== JSON.stringify(home);
     updateHome(data);
     if (!home.registered) swapScreen("welcome");
-    else if (changed) renderHome();
+    else if (changed && tab !== "rooms") renderHome();
   } catch (error) {
     if (!controller.signal.aborted && force && !quiet) toast(error.message || "Не удалось обновить приложение.");
   } finally {
@@ -901,7 +908,8 @@ async function act(action, person, extra = {}) {
         reset_match: "Встреча удалена", reset_rejected: "Отклонение отменено", reset_sent: "Отклик сброшен",
         reset_history: person?.search_blocker ? "Реакция сброшена. " + person.search_blocker : "Анкета снова доступна в поиске",
         resort: "Курорт обновлён", request_friend: requestMessage, accept_friend: "Вы теперь в друзьях",
-        decline_friend: "Запрос отклонён", remove_friend: "Райдер убран из друзей"};
+        decline_friend: "Запрос отклонён", remove_friend: "Райдер убран из друзей",
+        dismiss_teammate: "Райдер скрыт из возможных друзей"};
       if (messages[action]) toast(messages[action]);
     }
   } catch (error) {

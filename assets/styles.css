@@ -198,6 +198,7 @@ button:disabled { cursor: default; }
 .field input[aria-invalid=true], .field textarea[aria-invalid=true], .date-input:has([aria-invalid=true]) { border-color: var(--danger); }
 .choice:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .equipment .choice { min-height: 52px; font-size: 15px; }
+.equipment .choice:has(input[value="both"]) { grid-column: 1 / -1; }
 .style-choices { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .style-choices label:last-child { grid-column: 1 / -1; }
 .date-choices { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 8px; }
