@@ -607,7 +607,7 @@ function enableCardSwipe(card, person) {
     }
     gesture.dx = dx;
     card.style.transform = `translateX(${dx}px) rotate(${Math.max(-18, Math.min(18, dx / 15))}deg)`;
-    mark.textContent = dx >= 0 ? "❤️ Катаем" : "Пропустить";
+    mark.textContent = dx >= 0 ? "❤️ Отклик" : "Пропустить";
     mark.dataset.direction = dx >= 0 ? "right" : "left";
     mark.hidden = Math.abs(dx) < 24;
   });

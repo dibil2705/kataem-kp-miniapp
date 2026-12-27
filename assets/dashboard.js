@@ -216,7 +216,7 @@ function showFriend(person) {
   showSheet("Профиль друга", back, content);
 }
 
-const INVITE_MESSAGE = "Поедем кататься? Найдём своих на склоне в «Катаем вместе».";
+const INVITE_MESSAGE = "Поедем кататься? Найдём своих на склоне в Stoker.";
 
 function showInvite() {
   const link = home.invite_link;
