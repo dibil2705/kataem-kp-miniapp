@@ -51,7 +51,26 @@
 .team-room-actions .sheet-caption { margin: 0; }
 .team-room-actions .text-button { justify-self: start; min-height: 40px; }
 .team-chat { display: grid; gap: 10px; }
-.team-chat .sheet-section-title { margin: 5px 0 0; }
+.team-chat:has(.team-compose:not([hidden])) { margin-bottom: 65px; }
+.team-chat.recruiting {
+  border: 1px solid #3b3b40;
+  border-radius: 17px;
+  padding: 11px 12px 4px;
+}
+.team-chat-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.team-chat-heading .sheet-section-title { margin: 0; }
+.team-recruiting {
+  color: #ccc;
+  border: 1px solid #3b3b40;
+  border-radius: 20px;
+  padding: 4px 8px;
+  font-size: 11px;
+}
 .team-tip-area:empty { display: none; }
 .team-travel-tip {
   display: flex;
@@ -94,8 +113,25 @@
 .team-message strong { display: block; font-size: 12px; color: #c9c9d2; overflow-wrap: anywhere; }
 .team-message p { margin: 3px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.4; }
 .message-time { display: block; margin-top: 3px; text-align: right; color: #b7b7bf; font-size: 11px; }
-.team-compose { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: end; }
-.team-compose textarea { resize: vertical; max-height: 96px; font-size: 16px; }
+.team-compose {
+  position: fixed;
+  bottom: var(--nav-height);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  width: min(100%, 470px);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+  padding: 8px var(--gutter) 9px;
+  background: #000;
+  border-top: 1px solid #28282c;
+}
+.team-compose textarea { resize: none; max-height: 80px; font-size: 16px; }
+#home[data-chat-keyboard] { padding-bottom: var(--chat-keyboard-inset); }
+#home[data-chat-keyboard] .dock { visibility: hidden; }
+#home[data-chat-keyboard] .team-compose { bottom: var(--chat-keyboard-inset); }
 .team-compose .round-button { height: 44px; width: 44px; }
 .team-compose .round-button:disabled { opacity: .42; }
 
@@ -149,3 +185,6 @@ button.group-dialog {
 .notice-group { display: grid; gap: 5px; padding: 0 0 9px; }
 .notice-group + .notice-group { border-top: 1px solid #29292e; padding-top: 10px; }
 .notice-group .sheet-action { min-height: 42px; padding: 9px 11px; text-align: left; font-size: 14px; }
+.team-notice { display: grid; gap: 4px; }
+.team-notice strong, .team-notice span { overflow-wrap: anywhere; }
+.team-notice span { color: var(--muted); font-size: 12px; }

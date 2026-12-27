@@ -39,11 +39,11 @@ function clearTeamSelection() {
   teamReading = false;
 }
 
-function openTeam(id, origin = "rooms") {
+function openTeam(id, origin = "rooms", data) {
   if (teamRoomId !== id) clearTeamSelection();
   teamRoomId = id;
   teamOrigin = origin;
-  if (tab !== "rooms") void openTab("rooms");
+  if (tab !== "rooms") void openTab("rooms", data);
   else {
     drawTeams();
     void refreshTeams();
@@ -156,6 +156,7 @@ function drawTeams() {
     return;
   }
   area.replaceChildren();
+  syncChatViewport();
   if (teamRoomId) return renderTeamDetail(area);
   renderTeamList(area);
 }
@@ -287,7 +288,9 @@ function renderTeamDetail(area) {
     const tip = el("div", "team-tip-area");
     const log = el("div", "team-chat-log");
     log.setAttribute("aria-label", "Сообщения команды");
-    chat.append(el("h3", "sheet-section-title", "Чат команды"), status, tip, log,
+    const header = el("div", "team-chat-heading");
+    header.append(el("h3", "sheet-section-title", "Чат команды"), el("span", "team-recruiting", "Идёт набор"));
+    chat.append(header, status, tip, log,
       messageComposer("Сообщение команде", teamDraft, payload => teamOperation(room.id, "message", payload)));
     area.append(chat);
     updateTeamChat(area, room);
@@ -359,6 +362,9 @@ function confirmTeamExit(room, operation) {
 }
 
 function updateTeamChat(area, room) {
+  const chat = area.querySelector(".team-chat");
+  chat.classList.toggle("recruiting", room.state === "open");
+  chat.querySelector(".team-recruiting").hidden = room.state !== "open";
   const status = area.querySelector(".team-chat-status");
   status.hidden = !teamError;
   status.textContent = teamError;
@@ -373,17 +379,25 @@ function updateTeamChat(area, room) {
   const log = area.querySelector(".team-chat-log");
   renderChatMessages(log, room.messages, "Договоритесь, где и во сколько встретитесь.");
   const through = room.messages.at(-1)?.id || 0;
-  if ((through > (room.read_through || 0) || (room.state === "chat" && !room.seen_chat))
+  const joinsThrough = room.last_join_id || 0;
+  if ((through > (room.read_through || 0) || joinsThrough > (room.join_read_through || 0)
+      || (room.state === "chat" && !room.seen_chat))
       && !document.hidden && !teamReadAttempt) {
-    const attempt = {room: room.id, through};
+    const attempt = {room: room.id};
     teamReadAttempt = attempt;
-    void teamRequest(`teams/${room.id}/seen`, messageRequest({through})).then(data => {
+    void teamRequest(`teams/${room.id}/seen`, messageRequest({through, joins_through: joinsThrough})).then(data => {
       if (teamRoom?.id !== attempt.room) return;
+      teamNoticesRevision++;
       teamRoom.read_through = Math.max(teamRoom.read_through || 0, data.read_through || 0);
+      teamRoom.join_read_through = Math.max(teamRoom.join_read_through || 0, data.join_read_through || 0);
       teamRoom.seen_chat ||= data.seen_chat;
-      if (data.seen_chat) home.team_notices = (home.team_notices || []).filter(notice => notice.id !== room.id);
+      home.team_notices = (home.team_notices || []).filter(notice => notice.id !== room.id
+        || (notice.kind === "join" ? notice.event_id > teamRoom.join_read_through : !data.seen_chat));
       const dialog = home.group_dialogs?.find(item => item.id === room.id);
-      if (dialog && dialog.last_message_id <= data.read_through) dialog.unread = false;
+      if (dialog && dialog.last_message_id <= data.read_through) {
+        dialog.unread = false;
+        dialog.unread_count = 0;
+      }
       updateMessageBadge();
     }).catch(() => {}).finally(() => {
       if (teamReadAttempt === attempt) teamReadAttempt = null;

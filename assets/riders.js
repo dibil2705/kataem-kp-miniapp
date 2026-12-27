@@ -512,7 +512,6 @@ function details(person, menu = null) {
   info.append(title, chips);
   if (person.bio) info.append(el("blockquote", "description", person.bio));
   if (person.note) info.append(el("p", "incoming-note", "«" + person.note + "»"));
-  if (tab === "profile") info.append(button("Изменить курорт", "choice profile-resort", showResortPicker));
   return info;
 }
 
@@ -806,6 +805,7 @@ function renderHome({scroll = false} = {}) {
   portraitObserver?.disconnect();
   lazyPortraits.clear();
   view.replaceChildren();
+  syncChatViewport();
   actions.replaceChildren();
   document.querySelector(".pause-hint")?.remove();
   draggingCard = false;
@@ -1040,7 +1040,11 @@ async function enterTelegramApp() {
   const timeout = setTimeout(() => controller.abort(), 15000);
   try {
     const data = await connectHome(controller.signal);
-    await openTab("dashboard", data);
+    const start = new URLSearchParams(initData).get("start_param") || "";
+    const room = /^team_([0-9a-f]{16})$/.exec(start)?.[1];
+    if (room && data.settings?.teams && data.group_dialogs?.some(team => team.id === room)) {
+      openTeam(room, "messages", data);
+    } else await openTab("dashboard", data);
   } catch (error) {
     document.querySelector(".startup-spinner").hidden = true;
     $("startup-message").textContent = error.status === 401 ? "Открой приложение заново из Telegram."

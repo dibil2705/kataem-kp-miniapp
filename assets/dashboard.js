@@ -5,12 +5,10 @@ function renderDashboard() {
   const avatar = button("Мой профиль", "dashboard-avatar", () => openTab("profile"));
   avatar.textContent = "";
   avatar.setAttribute("aria-label", "Мой профиль");
-  avatar.append(portrait(home.profile, true));
+  avatar.append(portrait(home.profile, true), el("span", "dashboard-profile-dot"));
 
-  const notifications = button("Уведомления", "dashboard-icon", openNotifications, "bell");
-  if (home.incoming || home.friend_requests?.length || home.team_notices?.length || home.profile.until < home.today) {
-    notifications.append(el("span", "dashboard-dot"));
-  }
+  const notifications = button("Уведомления", "dashboard-icon dashboard-notifications", openNotifications, "bell");
+  notifications.append(el("span", "dashboard-dot"));
   const friends = button("Друзья", "dashboard-icon", showFriends, "people");
   const location = button("Выбрать курорт", "dashboard-icon", showResortPicker, "peak");
   identity.append(avatar, notifications);
@@ -35,6 +33,13 @@ function renderDashboard() {
   invite.prepend(icon("share"));
   invite.append(icon("arrow"));
   view.append(bar, hero, routes, invite);
+  updateDashboardNotificationBadge();
+}
+
+function updateDashboardNotificationBadge() {
+  const dot = view.querySelector(".dashboard-notifications .dashboard-dot");
+  if (dot) dot.hidden = !(home.incoming || home.friend_requests?.length || home.team_notices?.length
+    || home.group_dialogs?.some(room => room.unread) || home.profile.until < home.today);
 }
 
 function dashboardRoute(title, subtitle, symbol, onClick) {
@@ -110,13 +115,49 @@ function openNotifications() {
   });
 }
 
+let refreshingTeamNotices = false;
+let teamNoticesRevision = 0;
+
+async function refreshTeamNotices() {
+  if (refreshingTeamNotices || document.hidden || $("home").hidden || !settings.team_notifications) return;
+  refreshingTeamNotices = true;
+  const revision = teamNoticesRevision;
+  try {
+    const data = await teamRequest("team-notifications");
+    if ($("home").hidden || revision !== teamNoticesRevision) return;
+    if (JSON.stringify(data.group_dialogs) === JSON.stringify(home.group_dialogs)
+        && JSON.stringify(data.team_notices) === JSON.stringify(home.team_notices)) return;
+    home.group_dialogs = data.group_dialogs;
+    home.team_notices = data.team_notices;
+    updateDashboardNotificationBadge();
+    updateMessageBadge();
+    const content = sheet.open && sheet.querySelector(".notification-list");
+    if (content) fillNotifications(content);
+    if (tab === "meetings" && meetingSection === "groups" && !directThread && !sheet.open) renderHome();
+  } catch { /* The next refresh will retry without interrupting the current screen. */ }
+  finally { refreshingTeamNotices = false; }
+}
+
+setInterval(refreshTeamNotices, 6500);
+
 function fillNotifications(content) {
   const rides = [], friends = [], teams = [];
-  for (const team of home.team_notices || []) {
-    teams.push(button(team.title + " · набор завершён", "sheet-action", () => {
+  function teamNotice(team, message) {
+    const item = button("", "sheet-action team-notice", () => {
       sheet.close();
       openTeam(team.id, "messages");
-    }));
+    });
+    item.append(el("strong", "", team.title), el("span", "", message));
+    teams.push(item);
+  }
+  for (const team of home.group_dialogs || []) {
+    if (team.unread) teamNotice(team, team.unread_count > 1
+      ? "Непрочитанные сообщения · " + team.unread_count : "Новое сообщение");
+  }
+  for (const team of home.team_notices || []) {
+    const message = team.kind !== "join" ? "Набор завершён" : team.count > 1
+      ? "Новые участники · " + team.count : "Новый участник · " + team.name;
+    teamNotice(team, message);
   }
   if (home.profile.until < home.today) {
     rides.push(button("Период катания закончился · обновить даты", "sheet-action", () => {

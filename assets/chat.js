@@ -18,33 +18,69 @@ function messageComposer(label, draft, sendMessage) {
   input.setAttribute("aria-label", label);
   input.value = draft.text;
   const send = button("Отправить", "round-button", null, "send");
+  let sending = false;
   send.type = "submit";
   send.disabled = !input.value.trim();
+  send.onpointerdown = event => {
+    if (document.activeElement === input) event.preventDefault();
+  };
   input.oninput = () => {
     draft.text = input.value;
     draft.key = null;
-    send.disabled = !input.value.trim();
+    send.disabled = sending || !input.value.trim();
   };
   form.onsubmit = async event => {
     event.preventDefault();
     const text = draft.text.trim();
-    if (!text || input.readOnly) return;
+    if (!text || sending) return;
     draft.key ||= window.crypto.randomUUID?.() || `msg-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const key = draft.key;
+    sending = true;
     send.disabled = true;
-    input.readOnly = true;
     try {
-      if (await sendMessage({text, key: draft.key})) {
+      if (await sendMessage({text, key}) && draft.key === key) {
         draft.text = input.value = "";
         draft.key = null;
       }
     } finally {
-      input.readOnly = false;
+      sending = false;
       send.disabled = !input.value.trim();
     }
   };
   form.append(input, send);
   return form;
 }
+
+let restingChatHeight = window.visualViewport?.height || window.innerHeight;
+let chatKeyboard = false;
+
+function syncChatViewport() {
+  const homeScreen = $("home");
+  const viewport = window.visualViewport;
+  const height = viewport?.height || window.innerHeight;
+  const composer = document.activeElement?.closest(".team-compose");
+  if (!composer && !chatKeyboard) restingChatHeight = height;
+  const inset = Math.max(0, window.innerHeight - height - (viewport?.offsetTop || 0));
+  const keyboard = Boolean(composer && (inset > 80 || restingChatHeight - height > 80));
+  homeScreen.toggleAttribute("data-chat-keyboard", keyboard);
+  homeScreen.style.setProperty("--chat-keyboard-inset", keyboard ? Math.round(inset) + "px" : "0px");
+  if (composer && keyboard !== chatKeyboard) {
+    requestAnimationFrame(() => {
+      const log = composer.closest(".team-chat")?.querySelector(".team-chat-log");
+      if (!log || !composer.contains(document.activeElement)) return;
+      log.scrollTop = log.scrollHeight;
+      const covered = log.getBoundingClientRect().bottom - composer.getBoundingClientRect().top + 8;
+      if (covered > 0) window.scrollBy(0, covered);
+    });
+  }
+  chatKeyboard = keyboard;
+}
+
+document.addEventListener("focusin", syncChatViewport);
+document.addEventListener("focusout", () => requestAnimationFrame(syncChatViewport));
+window.addEventListener("resize", syncChatViewport);
+window.visualViewport?.addEventListener("resize", syncChatViewport);
+window.visualViewport?.addEventListener("scroll", syncChatViewport);
 
 function renderChatMessages(log, items, emptyText) {
   const signature = JSON.stringify(items);
