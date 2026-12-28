@@ -4,7 +4,7 @@ function openDirectChat(person) {
   if (previewMode || !settings.direct_chat) return toast("Личные чаты доступны в Mini App из Telegram.");
   meetingSection = "matches";
   if (tab !== "meetings") void openTab("meetings", undefined, "matches");
-  directThread = {person, draft: {text: "", key: null}, data: null, reading: false, writing: false, error: "",
+  directThread = {person, draft: {text: ""}, data: null, reading: false, error: "",
     profileOpen: false, scrollPosition: null};
   renderHome({scroll: true});
   void refreshDirectChat();
@@ -36,23 +36,19 @@ function renderDirectChat() {
   const status = el("p", "sheet-caption direct-status");
   const log = el("div", "team-chat-log");
   log.setAttribute("aria-label", "Личные сообщения");
-  const form = messageComposer("Сообщение", thread.draft, async payload => {
-    if (thread.writing || directThread !== thread || !thread.data) return false;
-    thread.writing = true;
-    try {
-      const data = await teamRequest(directRoute(thread, "/message"), messageRequest(payload));
-      if (directThread !== thread) return true;
-      thread.data = data;
-      thread.error = "";
-      updateDirectChat();
-      return true;
-    } catch (error) {
-      directChatError(thread, error);
-      return false;
-    } finally {
-      thread.writing = false;
-      if (directThread === thread) void markDirectRead(thread);
-    }
+  const outbox = chatOutbox(directRoute(thread, "/message"));
+  const isCurrent = () => directThread?.person.public_id === person.public_id;
+  const form = messageComposer("Сообщение", thread.draft, outbox, {
+    apply(data) {
+      if (!isCurrent()) return;
+      data.read_through = Math.max(data.read_through, directThread.data?.read_through || 0);
+      directThread.data = data;
+      directThread.error = "";
+      void markDirectRead(directThread);
+    },
+    redraw() {
+      if (isCurrent()) updateDirectChat();
+    },
   });
   chat.append(status, log, form);
   view.append(chat);
@@ -85,7 +81,8 @@ function updateDirectChat() {
   chat.querySelector("form").hidden = !thread.data;
   if (!thread.data) return;
   renderChatMessages(chat.querySelector(".team-chat-log"), thread.data.messages,
-    "Договоритесь, когда покатаетесь вместе.", {openAtLatest: thread.scrollPosition === null});
+    "Договоритесь, когда покатаетесь вместе.",
+    {openAtLatest: thread.scrollPosition === null, outbox: chatOutbox(directRoute(thread, "/message"))});
   const summary = home.matches.find(person => person.public_id === thread.person.public_id);
   const latest = thread.data.messages.at(-1);
   if (summary && latest && (!summary.last_message_id || summary.last_message_id <= latest.id)) {
@@ -97,19 +94,19 @@ function updateDirectChat() {
 
 async function refreshDirectChat() {
   const thread = directThread;
-  if (!thread || thread.reading || thread.writing || document.hidden) return;
+  if (!thread || thread.reading || document.hidden) return;
   thread.reading = true;
   const previous = thread.data;
   try {
     const data = await teamRequest(directRoute(thread));
-    if (directThread !== thread || thread.writing || thread.data !== previous) return;
+    if (directThread !== thread || thread.data !== previous) return;
     data.read_through = Math.max(data.read_through, previous?.read_through || 0);
     thread.data = data;
     thread.error = "";
     updateDirectChat();
     void markDirectRead(thread);
   } catch (error) {
-    if (!thread.writing && thread.data === previous) directChatError(thread, error);
+    if (thread.data === previous) directChatError(thread, error);
   } finally {
     thread.reading = false;
   }

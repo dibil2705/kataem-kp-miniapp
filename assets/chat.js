@@ -33,7 +33,60 @@ function showRiderSheet(person, own = false) {
   showSheet(own ? "Твоя анкета" : "Профиль райдера", ...content);
 }
 
-function messageComposer(label, draft, sendMessage) {
+const chatOutboxes = new Map();
+const messageTimeout = 15000;
+
+function chatOutbox(route) {
+  if (!chatOutboxes.has(route)) chatOutboxes.set(route, {route, pending: [], running: false});
+  return chatOutboxes.get(route);
+}
+
+function queueChatMessage(outbox, message) {
+  message.status = "sending";
+  message.controller = new AbortController();
+  message.timer = setTimeout(() => {
+    message.controller.abort();
+    message.status = "failed";
+    outbox.redraw();
+  }, messageTimeout);
+  outbox.redraw();
+  void sendQueuedMessages(outbox);
+}
+
+async function sendQueuedMessages(outbox) {
+  if (outbox.running) return;
+  outbox.running = true;
+  try {
+    let message;
+    while ((message = outbox.pending.find(item => item.status === "sending"))) {
+      const {signal} = message.controller;
+      try {
+        const data = await requestAPI(outbox.route, {
+          ...messageRequest({text: message.body, key: message.client_key}), signal
+        });
+        if (signal.aborted) continue;
+        clearTimeout(message.timer);
+        outbox.pending = outbox.pending.filter(item => item !== message);
+        outbox.apply(data);
+        outbox.redraw();
+      } catch (error) {
+        if (signal.aborted) continue;
+        if (error.status === 429) {
+          await new Promise(resolve => setTimeout(resolve, 1000));
+          continue;
+        }
+        clearTimeout(message.timer);
+        message.status = "failed";
+        outbox.redraw();
+      }
+    }
+  } finally {
+    outbox.running = false;
+  }
+}
+
+function messageComposer(label, draft, outbox, {apply, redraw}) {
+  Object.assign(outbox, {apply, redraw});
   const form = el("form", "team-compose");
   const input = el("textarea", "");
   input.rows = 1;
@@ -42,7 +95,6 @@ function messageComposer(label, draft, sendMessage) {
   input.setAttribute("aria-label", label);
   input.value = draft.text;
   const send = button("Отправить", "round-button", null, "send");
-  let sending = false;
   send.type = "submit";
   send.disabled = !input.value.trim();
   send.onpointerdown = event => {
@@ -50,26 +102,18 @@ function messageComposer(label, draft, sendMessage) {
   };
   input.oninput = () => {
     draft.text = input.value;
-    draft.key = null;
-    send.disabled = sending || !input.value.trim();
+    send.disabled = !input.value.trim();
   };
-  form.onsubmit = async event => {
+  form.onsubmit = event => {
     event.preventDefault();
     const text = draft.text.trim();
-    if (!text || sending) return;
-    draft.key ||= window.crypto.randomUUID?.() || `msg-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    const key = draft.key;
-    sending = true;
+    if (!text) return;
+    const key = window.crypto.randomUUID?.() || `msg-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const message = {id: key, client_key: key, body: text, self: true, sent_at: new Date().toISOString()};
+    draft.text = input.value = "";
     send.disabled = true;
-    try {
-      if (await sendMessage({text, key}) && draft.key === key) {
-        draft.text = input.value = "";
-        draft.key = null;
-      }
-    } finally {
-      sending = false;
-      send.disabled = !input.value.trim();
-    }
+    outbox.pending.push(message);
+    queueChatMessage(outbox, message);
   };
   form.append(input, send);
   return form;
@@ -141,8 +185,16 @@ function scrollChatToLatest(log) {
   if (covered > 0) window.scrollBy(0, covered);
 }
 
-function renderChatMessages(log, items, emptyText, {openAtLatest = false} = {}) {
-  const signature = JSON.stringify(items);
+function renderChatMessages(log, confirmed, emptyText, {openAtLatest = false, outbox} = {}) {
+  const keys = new Set(confirmed.filter(item => item.self && item.client_key).map(item => item.client_key));
+  outbox.pending = outbox.pending.filter(item => {
+    if (!keys.has(item.client_key)) return true;
+    clearTimeout(item.timer);
+    item.controller.abort();
+    return false;
+  });
+  const items = [...confirmed, ...outbox.pending];
+  const signature = JSON.stringify(items.map(({controller, timer, ...item}) => item));
   if (signature === log.dataset.messages) return;
   const initial = log.dataset.messages === undefined;
   const composer = log.closest(".team-chat").querySelector(".team-compose");
@@ -154,19 +206,33 @@ function renderChatMessages(log, items, emptyText, {openAtLatest = false} = {}) 
   const messages = items.map(item => {
     const system = item.kind === "leave";
     const bubble = el("article", system ? "team-system-message" : "team-message" + (item.self ? " own" : ""));
-    bubble.dataset.messageId = item.id;
+    bubble.dataset.messageId = item.client_key || item.id;
     if (!system && (item.name || item.self)) bubble.append(el("strong", "", item.self ? "Ты" : item.name));
     bubble.append(el("p", "", item.body));
-    const timestamp = new Date(item.sent_at.replace(" ", "T") + "Z");
+    const meta = el("div", "message-meta");
+    const timestamp = new Date(item.sent_at.endsWith("Z") ? item.sent_at : item.sent_at.replace(" ", "T") + "Z");
     if (!Number.isNaN(timestamp.getTime())) {
-      bubble.append(el("time", "message-time",
+      meta.append(el("time", "message-time",
         timestamp.toLocaleTimeString("ru-RU", {hour: "2-digit", minute: "2-digit"})));
     }
+    if (item.status === "failed") {
+      meta.append(button("Не отправлено. Повторить", "message-retry",
+        () => queueChatMessage(outbox, item), "messageFailed"));
+    } else if (item.self && !system) {
+      const label = item.status === "sending" ? "Отправляется" : "Отправлено";
+      const status = el("span", "message-state");
+      status.title = label;
+      status.setAttribute("role", "img");
+      status.setAttribute("aria-label", label);
+      status.append(icon(item.status === "sending" ? "clock" : "check"));
+      meta.append(status);
+    }
+    bubble.append(meta);
     return bubble;
   });
   log.replaceChildren(...(messages.length ? messages : [el("p", "sheet-caption", emptyText)]));
   const last = items[items.length - 1];
-  if (last && (initial ? openAtLatest : atBottom || (last.self && String(last.id) !== previousLast))) {
+  if (last && (initial ? openAtLatest : atBottom || (last.self && String(last.client_key || last.id) !== previousLast))) {
     requestAnimationFrame(() => scrollChatToLatest(log));
   }
 }

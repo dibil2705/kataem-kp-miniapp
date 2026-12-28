@@ -7,7 +7,7 @@ let teamRevision = 0;
 let teamReading = false;
 let teamWriting = false;
 let teamError = "";
-let teamDraft = {text: "", key: null};
+let teamDraft = {text: ""};
 let teamOrigin = "rooms";
 let teamReadAttempt = null;
 let teamInfoOpen = false;
@@ -33,7 +33,7 @@ function clearTeamSelection() {
   teamRoomId = null;
   teamRoom = null;
   teamError = "";
-  teamDraft = {text: "", key: null};
+  teamDraft = {text: ""};
   teamOrigin = "rooms";
   teamReadAttempt = null;
   teamInfoOpen = false;
@@ -378,8 +378,21 @@ function renderTeamDetail(area) {
   status.hidden = true;
   const log = el("div", "team-chat-log");
   log.setAttribute("aria-label", "Сообщения команды");
+  const isCurrent = () => tab === "rooms" && teamRoomId === room.id;
+  const outbox = chatOutbox(`teams/${room.id}/message`);
   chat.append(status, el("div", "team-tip-area"), log,
-    messageComposer("Сообщение команде", teamDraft, payload => teamOperation(room.id, "message", payload)));
+    messageComposer("Сообщение команде", teamDraft, outbox, {
+      apply(data) {
+        if (!isCurrent() || teamWriting) return;
+        teamRoom = data;
+        teamError = "";
+        teamRevision++;
+        teamReading = false;
+      },
+      redraw() {
+        if (isCurrent()) drawTeams();
+      },
+    }));
   area.append(chat);
   updateTeamChat(area, room);
 }
@@ -575,7 +588,7 @@ function updateTeamChat(area, room) {
 
   const log = area.querySelector(".team-chat-log");
   renderChatMessages(log, room.messages, "Договоритесь, где и во сколько встретитесь.",
-    {openAtLatest: teamChatScroll === null});
+    {openAtLatest: teamChatScroll === null, outbox: chatOutbox(`teams/${room.id}/message`)});
   const through = room.messages.at(-1)?.id || 0;
   const joinsThrough = room.last_join_id || 0;
   if ((through > (room.read_through || 0) || joinsThrough > (room.join_read_through || 0)
