@@ -73,10 +73,19 @@ async function refreshTeams() {
   const filters = {...teamFilters, resort: teamSearchResort()};
   const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value));
   const route = teamRoomId ? "teams/" + teamRoomId + teamInviteQuery() : "teams?" + query;
+  const previous = teamRoomId ? teamRoom : teamList;
   try {
-    const data = await teamRequest(route);
+    const data = await teamRequest(versionedRoute(route, previous?.version));
     if (revision !== teamRevision || tab !== "rooms") return;
-    const previous = teamRoomId ? teamRoom : teamList;
+    if (data.unchanged && !teamError) {
+      if (hasTeamChat(teamRoom) && !teamInfoOpen) updateTeamChat($("team-content"), teamRoom);
+      return;
+    }
+    if (data.unchanged) {
+      teamError = "";
+      drawTeams();
+      return;
+    }
     const changed = Boolean(teamError) || JSON.stringify(data) !== JSON.stringify(previous);
     teamError = "";
     if (teamRoomId) teamRoom = data;
@@ -146,9 +155,14 @@ async function teamOperation(id, operation, payload = {}, onSuccess) {
   }
 }
 
+let lastTeamPoll = 0;
 setInterval(() => {
-  if (tab === "rooms" && !document.hidden && !sheet.open && !teamReading) void refreshTeams();
-}, 4500);
+  const delay = hasTeamChat(teamRoom) && !teamInfoOpen ? 2300 : 4900;
+  if (tab === "rooms" && !document.hidden && !sheet.open && !teamReading && Date.now() - lastTeamPoll >= delay) {
+    lastTeamPoll = Date.now();
+    void refreshTeams();
+  }
+}, 2500);
 
 function teamDate(value) {
   return formatDate(value).slice(0, 5);
@@ -384,7 +398,11 @@ function renderTeamDetail(area) {
     messageComposer("Сообщение команде", teamDraft, outbox, {
       apply(data) {
         if (!isCurrent() || teamWriting) return;
-        teamRoom = data;
+        teamRoom = data.message
+          ? {...teamRoom, version: null,
+            readableThrough: teamRoom.readableThrough ?? teamRoom.messages.at(-1)?.id ?? 0,
+            messages: appendConfirmedMessage(teamRoom.messages, data.message)}
+          : data;
         teamError = "";
         teamRevision++;
         teamReading = false;
@@ -589,14 +607,14 @@ function updateTeamChat(area, room) {
   const log = area.querySelector(".team-chat-log");
   renderChatMessages(log, room.messages, "Договоритесь, где и во сколько встретитесь.",
     {openAtLatest: teamChatScroll === null, outbox: chatOutbox(`teams/${room.id}/message`)});
-  const through = room.messages.at(-1)?.id || 0;
+  const through = room.readableThrough ?? room.messages.at(-1)?.id ?? 0;
   const joinsThrough = room.last_join_id || 0;
   if ((through > (room.read_through || 0) || joinsThrough > (room.join_read_through || 0)
       || (room.state === "chat" && !room.seen_chat))
       && !document.hidden && !teamReadAttempt) {
     const attempt = {room: room.id};
     teamReadAttempt = attempt;
-    void teamRequest(`teams/${room.id}/seen`, messageRequest({through, joins_through: joinsThrough})).then(data => {
+    void teamRequest(`teams/${room.id}/seen?compact=1`, messageRequest({through, joins_through: joinsThrough})).then(data => {
       if (teamRoom?.id !== attempt.room) return;
       messageNoticesRevision++;
       teamRoom.read_through = Math.max(teamRoom.read_through || 0, data.read_through || 0);

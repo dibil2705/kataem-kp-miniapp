@@ -41,8 +41,12 @@ function renderDirectChat() {
   const form = messageComposer("Сообщение", thread.draft, outbox, {
     apply(data) {
       if (!isCurrent()) return;
-      data.read_through = Math.max(data.read_through, directThread.data?.read_through || 0);
-      directThread.data = data;
+      const previous = directThread.data;
+      directThread.data = data.message
+        ? {...previous, version: null,
+          readableThrough: previous?.readableThrough ?? previous?.messages.at(-1)?.id ?? 0,
+          messages: appendConfirmedMessage(previous?.messages || [], data.message)}
+        : {...data, read_through: Math.max(data.read_through, previous?.read_through || 0)};
       directThread.error = "";
       void markDirectRead(directThread);
     },
@@ -98,8 +102,16 @@ async function refreshDirectChat() {
   thread.reading = true;
   const previous = thread.data;
   try {
-    const data = await teamRequest(directRoute(thread));
+    const data = await teamRequest(versionedRoute(directRoute(thread), previous?.version));
     if (directThread !== thread || thread.data !== previous) return;
+    if (data.unchanged) {
+      if (thread.error) {
+        thread.error = "";
+        updateDirectChat();
+      }
+      void markDirectRead(thread);
+      return;
+    }
     data.read_through = Math.max(data.read_through, previous?.read_through || 0);
     thread.data = data;
     thread.error = "";
@@ -113,11 +125,11 @@ async function refreshDirectChat() {
 }
 
 async function markDirectRead(thread) {
-  const through = thread.data?.messages.at(-1)?.id || 0;
+  const through = thread.data?.readableThrough ?? thread.data?.messages.at(-1)?.id ?? 0;
   if (thread.acknowledging || thread.profileOpen || document.hidden || !through || through <= thread.data.read_through) return;
   thread.acknowledging = true;
   try {
-    const result = await teamRequest(directRoute(thread, "/seen"), messageRequest({through}));
+    const result = await teamRequest(directRoute(thread, "/seen?compact=1"), messageRequest({through}));
     if (directThread !== thread) return;
     messageNoticesRevision++;
     thread.data.read_through = Math.max(thread.data.read_through, result.read_through);
@@ -133,4 +145,4 @@ async function markDirectRead(thread) {
 
 setInterval(() => {
   if (tab === "meetings" && directThread && !document.hidden && !sheet.open) void refreshDirectChat();
-}, 4500);
+}, 2500);

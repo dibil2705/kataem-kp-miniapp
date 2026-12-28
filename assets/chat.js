@@ -36,6 +36,24 @@ function showRiderSheet(person, own = false) {
 const chatOutboxes = new Map();
 const messageTimeout = 15000;
 
+function appendConfirmedMessage(messages, message) {
+  if (messages.some(item => item.id === message.id)) return messages;
+  return [...messages, message].sort((a, b) => a.id - b.id).slice(-60);
+}
+
+async function postChatMessage(route, message, signal) {
+  const body = messageRequest({text: message.body, key: message.client_key});
+  const endpoint = route + "?compact=1";
+  const initialBase = activeApiBase;
+  try {
+    return await requestAPI(endpoint, {...body, signal}, initialBase);
+  } catch (error) {
+    if (signal.aborted || !isConnectionError(error) || !window.MINI_APP_API_MANIFEST) throw error;
+    await connectAPI("settings", signal, initialBase);
+    return requestAPI(endpoint, {...body, signal});
+  }
+}
+
 function chatOutbox(route) {
   if (!chatOutboxes.has(route)) chatOutboxes.set(route, {route, pending: [], running: false});
   return chatOutboxes.get(route);
@@ -61,9 +79,7 @@ async function sendQueuedMessages(outbox) {
     while ((message = outbox.pending.find(item => item.status === "sending"))) {
       const {signal} = message.controller;
       try {
-        const data = await requestAPI(outbox.route, {
-          ...messageRequest({text: message.body, key: message.client_key}), signal
-        });
+        const data = await postChatMessage(outbox.route, message, signal);
         if (signal.aborted) continue;
         clearTimeout(message.timer);
         outbox.pending = outbox.pending.filter(item => item !== message);

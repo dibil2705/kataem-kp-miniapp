@@ -118,6 +118,8 @@ function openNotifications() {
 
 let refreshingMessageNotices = false;
 let messageNoticesRevision = 0;
+let lastNotices = null;
+let lastNoticesPoll = 0;
 
 function retainMessageMedia(people, previous) {
   const known = new Map(previous.map(person => [person.public_id, person]));
@@ -135,11 +137,16 @@ function retainMessageMedia(people, previous) {
 async function refreshMessageNotices() {
   if (refreshingMessageNotices || document.hidden || $("home").hidden || loading || !settings.team_notifications) return;
   refreshingMessageNotices = true;
+  lastNoticesPoll = Date.now();
   const revision = messageNoticesRevision;
   const previous = home;
   try {
-    const data = await teamRequest("team-notifications");
+    const version = lastNotices?.home === previous && lastNotices.revision === revision ? lastNotices.version : "";
+    const data = await teamRequest(versionedRoute("team-notifications", version));
     if ($("home").hidden || loading || revision !== messageNoticesRevision || home !== previous) return;
+    if (data.unchanged) return;
+    lastNotices = {home: previous, revision, version: data.version};
+    delete data.version;
     if (data.matches) data.matches = retainMessageMedia(data.matches, home.matches);
     if (data.incoming_requests) data.incoming_requests = retainMessageMedia(data.incoming_requests, chatRequests(home));
     const changed = Object.entries(data).some(([key, value]) => JSON.stringify(home[key]) !== JSON.stringify(value));
@@ -154,7 +161,10 @@ async function refreshMessageNotices() {
   finally { refreshingMessageNotices = false; }
 }
 
-setInterval(refreshMessageNotices, 3500);
+setInterval(() => {
+  const inChat = directThread || (tab === "rooms" && teamRoomId);
+  if (!inChat || Date.now() - lastNoticesPoll >= 9500) void refreshMessageNotices();
+}, 3500);
 
 function fillNotifications(content) {
   const rides = [], friends = [], teams = [];

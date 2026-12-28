@@ -1,0 +1,3150 @@
+window.MINI_APP_API_BASE = "https://elza-hillier-jayde.ngrok-free.dev";
+window.MINI_APP_API_FALLBACK = "https://c2a355f9a7fcca.app.lhr.life";
+window.MINI_APP_API_MANIFEST = "https://api.github.com/repos/dibil2705/kataem-kp-miniapp/contents/assets/connection.json?ref=main";
+;
+const $ = (id) => document.getElementById(id);
+const form = $("form");
+const telegram = window.Telegram?.WebApp;
+const initData = telegram?.initData || "";
+const teamStartToken = /^jointeam_([0-9a-f]{32})$/.exec(new URLSearchParams(initData).get("start_param") || "")?.[1];
+const isTelegram = Boolean(initData);
+const MINI_APP_LINK = "https://t.me/kataem_kp_bot/app?startapp=test&mode=fullscreen";
+const primaryApiBase = window.MINI_APP_API_BASE || "";
+let fallbackApiBase = window.MINI_APP_API_FALLBACK || "";
+let activeApiBase = primaryApiBase;
+let step = 0;
+let seasonSelected = false;
+let media = null;
+let mediaUrl = null;
+let mediaCheckId = 0;
+let checkingVideo = false;
+let submitting = false;
+let editing = false;
+let removeSavedMedia = false;
+const previewMode = !isTelegram;
+let resortGroups = [{name: "Красная Поляна", all: "any",
+  zones: {polyana: "КП", rosa: "Роза Хутор", alpika: "Альпика", laura: "Лаура"}}];
+
+function apiUrl(route, base = activeApiBase) {
+  return base ? new URL("api/" + route, base.replace(/\/+$/, "") + "/") : "api/" + route;
+}
+
+function needsNgrokHeader(url) {
+  const host = new URL(url, location.href).hostname;
+  return /\.ngrok-free\.(?:app|dev)$|\.ngrok\.app$/.test(host);
+}
+
+function apiHeaders(url, headers = {}) {
+  return needsNgrokHeader(url) ? {"ngrok-skip-browser-warning": "1", ...headers} : headers;
+}
+
+const todayISO = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Moscow" }).format(new Date());
+const seasonYear = Number(todayISO.slice(0, 4)) + Number(todayISO.slice(5) > "05-31");
+let settings = { today: todayISO, season_end: `${seasonYear}-05-31`, max_video_duration: 15 };
+let options = {
+  sport: { ski: "⛷ Лыжи", snow: "🏂 Сноуборд", both: "🎿 Лыжи и сноуборд" },
+  level: { beginner: "Начинающий", middle: "Средний", advanced: "Продвинутый", expert: "Эксперт" },
+  resort: { any: "Красная Поляна · любая зона", polyana: "Красная Поляна · КП", rosa: "Роза Хутор",
+    alpika: "Красная Поляна · Альпика", laura: "Красная Поляна · Лаура" },
+  style: { piste: "По трассам", freeride: "Фрирайд", both: "Фрирайд и по трассам" },
+};
+
+function renderChoices() {
+  Object.entries(options).forEach(([field, values]) => {
+    if (field === "resort") return;
+    const container = $(`${field}-options`);
+    const chosen = form.elements[field]?.value;
+    container.replaceChildren();
+    Object.entries(values).forEach(([value, label]) => {
+      const wrapper = document.createElement("label");
+      wrapper.className = "choice";
+      const input = document.createElement("input");
+      input.type = "radio";
+      input.name = field;
+      input.value = value;
+      input.checked = value === chosen;
+      const text = document.createElement("span");
+      text.textContent = label;
+      wrapper.append(input, text);
+      container.append(wrapper);
+    });
+  });
+}
+
+function resortGroup(code) {
+  return resortGroups.find(group => group.all === code || Object.prototype.hasOwnProperty.call(group.zones, code));
+}
+
+function renderResortField(code, group = resortGroup(code)) {
+  const region = $("resort-group");
+  const zone = $("resort-zone");
+  region.replaceChildren(new Option("Выбрать курорт", ""),
+    ...resortGroups.map(item => new Option(item.name, item.all)));
+  region.value = group?.all || "";
+  const zones = Object.entries(group?.zones || {});
+  $("resort-zone-field").hidden = !zones.length;
+  zone.disabled = !zones.length;
+  zone.replaceChildren();
+  if (zones.length) {
+    zone.append(new Option("Любая зона", group.all),
+      ...zones.map(([id, name]) => new Option(name, id)));
+    zone.value = resortGroup(code) === group ? code : group.all;
+  }
+  $("resort").value = zones.length ? zone.value : group?.all || "";
+}
+
+function formatDate(value) {
+  if (!value) return "";
+  return value.split("-").reverse().join(".");
+}
+
+function dateOffset(days) {
+  const date = new Date(`${settings.today}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+function updateDates() {
+  $("until").min = settings.today;
+  $("season-date").textContent = formatDate(settings.season_end);
+  $("season").hidden = settings.season_end < settings.today;
+  if ($("season").hidden) seasonSelected = false;
+  syncDateChoices();
+}
+
+function syncDateChoices() {
+  $("season").setAttribute("aria-pressed", String(seasonSelected));
+  let quickDateSelected = false;
+  document.querySelectorAll(".date-option").forEach((button) => {
+    const chosen = !seasonSelected && $("until").value === dateOffset(Number(button.dataset.offset));
+    if (chosen) quickDateSelected = true;
+    button.setAttribute("aria-pressed", String(chosen));
+  });
+  $("until").closest(".date-input").classList.toggle("selected", Boolean($("until").value) && !quickDateSelected && !seasonSelected);
+  updateNext();
+}
+
+function collect() {
+  return {
+    name: $("name").value.trim(),
+    age: Number($("age").value),
+    bio: $("bio").value.trim(),
+    sport: form.elements.sport.value,
+    level: form.elements.level.value,
+    resort: form.elements.resort.value,
+    style: form.elements.style.value,
+    until: seasonSelected ? settings.season_end : $("until").value,
+    season: seasonSelected,
+  };
+}
+
+function hasContact(value) {
+  return /@\s*[\w.]{2,}|(?:https?:\/\/|www\.|t\.me\/|telegram\.me\/|tg:\/\/)|(?<!\d)\+?\d[\d ()-]{7,}\d/i.test(value);
+}
+
+function validity() {
+  const profile = collect();
+  const name = profile.name.length > 0 && profile.name.length <= 32 && !hasContact(profile.name);
+  const age = Number.isInteger(profile.age) && profile.age >= 18 && profile.age <= 99;
+  const bio = profile.bio.length <= 250 && !hasContact(profile.bio);
+  const date = Boolean(profile.until && profile.until >= settings.today);
+  const riding = ["sport", "level", "resort", "style"].every((field) => Boolean(options[field][profile[field]]));
+  return { name, age, bio, date, personal: name && age && bio, riding: riding && date };
+}
+
+function setError(id, message) {
+  const element = $(id);
+  element.textContent = message || "";
+  element.hidden = !message;
+  const field = id === "date-error" ? $("until") : $(id.replace("-error", ""));
+  if (field) field.setAttribute("aria-invalid", String(Boolean(message)));
+}
+
+function updateNext() {
+  if (!step || step > 3 || !form.elements.sport) return;
+  const valid = validity();
+  $("next").disabled = submitting || (step === 1 && !valid.personal) || (step === 2 && !valid.riding)
+    || (step === 3 && (!valid.personal || !valid.riding || checkingVideo));
+}
+
+function updateFieldErrors() {
+  const valid = validity();
+  setError("name-error", $("name").value && !valid.name ? "Укажи имя без контактных данных." : "");
+  setError("age-error", $("age").value && !valid.age ? "Укажи возраст от 18 до 99 лет." : "");
+  setError("bio-error", !valid.bio ? "Контактами можно обменяться после взаимного отклика." : "");
+  setError("date-error", $("until").value && !valid.date ? "Выбери сегодняшнюю или будущую дату." : "");
+  $("bio-count").textContent = `${$("bio").value.length} / 250`;
+}
+
+function swapScreen(screen) {
+  $("app").classList.toggle("is-registering", screen === "registration");
+  $("back").hidden = $("step-count").hidden = screen !== "registration";
+  ["startup", "welcome", "registration", "home"].forEach((id) => { $(id).hidden = id !== screen; });
+  window.scrollTo(0, 0);
+}
+
+function showStep(value) {
+  if (submitting) return;
+  if (value === 0) {
+    step = 0;
+    telegram?.BackButton?.hide();
+    if (editing) {
+      editing = false;
+      clearMedia();
+      openTab("profile");
+      return;
+    }
+    swapScreen("welcome");
+    return;
+  }
+  step = value;
+  swapScreen("registration");
+  document.querySelectorAll(".step").forEach((section) => { section.hidden = Number(section.dataset.step) !== step; });
+  document.querySelectorAll(".progress span").forEach((bar, index) => bar.classList.toggle("active", index < step));
+  document.querySelector(".progress").setAttribute("aria-valuenow", String(step));
+  $("step-count").textContent = `${step} / 3`;
+  $("next").firstChild.textContent = step === 3 ? (editing ? "Сохранить " : "Создать анкету ") : "Продолжить ";
+  document.querySelector('[data-step="1"] h1').textContent = editing ? "Изменить профиль" : "Создать профиль";
+  setError("submit-error", "");
+  if (step === 3) renderReview();
+  telegram?.BackButton?.show();
+  updateNext();
+}
+
+function renderReview() {
+  const data = collect();
+  const card = $("review-card");
+  card.replaceChildren();
+  const title = document.createElement("p");
+  title.className = "review-name";
+  title.textContent = `${data.name}, ${data.age}`;
+  card.append(title);
+  const lines = [
+    `${options.sport[data.sport]} · ${options.level[data.level]} уровень`,
+    `📍 ${options.resort[data.resort]}`,
+    `🏔 ${options.style[data.style]}`,
+    `📅 Катаюсь до ${data.season ? `конца сезона (${formatDate(data.until)})` : formatDate(data.until)}`,
+  ];
+  lines.forEach((value) => {
+    const line = document.createElement("p");
+    line.className = "review-meta";
+    line.textContent = value;
+    card.append(line);
+  });
+  if (data.bio) {
+    const quote = document.createElement("blockquote");
+    quote.textContent = data.bio;
+    card.append(quote);
+  }
+}
+
+function clearMedia() {
+  mediaCheckId += 1;
+  checkingVideo = false;
+  if (mediaUrl) URL.revokeObjectURL(mediaUrl);
+  mediaUrl = null;
+  media = null;
+  $("media").value = "";
+  $("image-preview").removeAttribute("src");
+  $("video-preview").removeAttribute("src");
+  $("video-preview").removeAttribute("poster");
+  $("video-preview").removeAttribute("crossorigin");
+  $("video-preview").muted = false;
+  $("media-preview").hidden = true;
+  $("choose-media").hidden = false;
+}
+
+function videoDuration(url) {
+  return new Promise(resolve => {
+    const probe = document.createElement("video");
+    probe.preload = "metadata";
+    const finish = duration => {
+      clearTimeout(timer);
+      probe.onloadedmetadata = probe.onerror = null;
+      probe.removeAttribute("src");
+      probe.load();
+      resolve(duration);
+    };
+    const timer = setTimeout(() => finish(null), 5000);
+    probe.onloadedmetadata = () => finish(Number.isFinite(probe.duration) ? probe.duration : null);
+    probe.onerror = () => finish(null);
+    probe.src = url;
+  });
+}
+
+async function chooseMedia(file) {
+  setError("media-error", "");
+  if (!file) return;
+  const isImage = ["image/jpeg", "image/png", "image/webp"].includes(file.type);
+  const isVideo = ["video/mp4", "video/quicktime"].includes(file.type) || (!file.type && /\.(mp4|mov)$/i.test(file.name));
+  if (!isImage && !isVideo) {
+    setError("media-error", "Выбери фото JPG, PNG, WebP или видео MP4/MOV.");
+    return;
+  }
+  const limit = (isVideo ? 30 : 10) * 1024 * 1024;
+  if (file.size > limit) {
+    setError("media-error", `Максимальный размер — ${isVideo ? 30 : 10} МБ.`);
+    return;
+  }
+  clearMedia();
+  media = file;
+  mediaUrl = URL.createObjectURL(file);
+  if (isVideo) {
+    const selection = mediaCheckId;
+    checkingVideo = true;
+    updateNext();
+    const duration = await videoDuration(mediaUrl);
+    if (selection !== mediaCheckId) return;
+    checkingVideo = false;
+    if (duration != null && duration > settings.max_video_duration) {
+      clearMedia();
+      setError("media-error", `Видео должно быть не длиннее ${settings.max_video_duration} секунд.`);
+      updateNext();
+      return;
+    }
+  }
+  $("image-preview").hidden = !isImage;
+  $("video-preview").hidden = !isVideo;
+  $(isImage ? "image-preview" : "video-preview").src = mediaUrl;
+  $("media-preview").hidden = false;
+  $("choose-media").hidden = true;
+  updateNext();
+}
+
+async function submitProfile() {
+  if (submitting || checkingVideo) return;
+  submitting = true;
+  updateNext();
+  $("next").firstChild.textContent = media && (
+    media.type.startsWith("video/") || /\.(mp4|mov)$/i.test(media.name)
+  ) ? "Обрабатываем видео… " : "Сохраняем анкету… ";
+  $("next").setAttribute("aria-busy", "true");
+  setError("submit-error", "");
+  const payload = new FormData();
+  const profile = { ...collect(), remove_media: removeSavedMedia };
+  payload.set("profile", JSON.stringify(profile));
+  if (media) payload.set("media", media, media.name);
+  try {
+    let updatedHome;
+    if (previewMode) {
+      await savePreview(profile, media);
+    } else {
+      updatedHome = await requestAPI(editing ? "profile" : "register", {method: editing ? "PUT" : "POST", body: payload});
+    }
+    const destination = editing ? "profile" : "dashboard";
+    editing = false;
+    clearMedia();
+    if (destination === "dashboard" && updatedHome && teamStartToken) await openTeamInviteLink(updatedHome, teamStartToken);
+    else await openTab(destination, updatedHome);
+    try { telegram?.HapticFeedback?.notificationOccurred("success"); } catch { /* Optional feedback. */ }
+  } catch (error) {
+    setError("submit-error", error.message || "Не удалось сохранить анкету. Попробуй ещё раз.");
+  } finally {
+    submitting = false;
+    $("next").firstChild.textContent = editing ? "Сохранить " : "Создать анкету ";
+    $("next").removeAttribute("aria-busy");
+    updateNext();
+  }
+}
+
+function goBack() {
+  if ($("photo-viewer")?.open) {
+    $("photo-viewer").close();
+    return;
+  }
+  if (step >= 1 && step <= 3) showStep(step - 1);
+}
+
+renderChoices();
+renderResortField("");
+updateDates();
+
+$("start").onclick = () => showStep(1);
+$("back").addEventListener("click", goBack);
+$("edit-profile").addEventListener("click", () => showStep(1));
+form.addEventListener("input", () => { updateFieldErrors(); updateNext(); });
+form.addEventListener("change", () => { updateFieldErrors(); updateNext(); });
+$("resort-group").addEventListener("change", event => {
+  renderResortField(event.target.value);
+  updateNext();
+});
+$("resort-zone").addEventListener("change", event => {
+  $("resort").value = event.target.value;
+  updateNext();
+});
+form.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if ($("next").disabled) return;
+  if (step < 3) showStep(step + 1);
+  else submitProfile();
+});
+
+document.querySelectorAll(".date-option").forEach((button) => {
+  button.addEventListener("click", () => {
+    seasonSelected = false;
+    $("until").value = dateOffset(Number(button.dataset.offset));
+    syncDateChoices();
+    updateFieldErrors();
+  });
+});
+$("until").addEventListener("change", () => { seasonSelected = false; syncDateChoices(); });
+$("season").addEventListener("click", () => {
+  seasonSelected = !seasonSelected;
+  if (seasonSelected) $("until").value = "";
+  syncDateChoices();
+  updateFieldErrors();
+});
+$("choose-media").addEventListener("click", () => $("media").click());
+$("media").addEventListener("change", () => chooseMedia($("media").files[0]));
+$("remove-media").addEventListener("click", () => {
+  removeSavedMedia = true;
+  clearMedia();
+  setError("media-error", "");
+  updateNext();
+});
+
+function updateFullscreenLayout() {
+  $("app").classList.toggle("is-fullscreen", Boolean(telegram?.isFullscreen));
+}
+
+if (telegram) {
+  updateFullscreenLayout();
+  telegram.onEvent?.("fullscreenChanged", updateFullscreenLayout);
+  telegram.onEvent?.("safeAreaChanged", updateFullscreenLayout);
+  telegram.onEvent?.("contentSafeAreaChanged", updateFullscreenLayout);
+  telegram.ready();
+  telegram.expand();
+  if (isTelegram && !telegram.isFullscreen && telegram.isVersionAtLeast?.("8.0")) {
+    telegram.requestFullscreen?.();
+  }
+  try {
+    telegram.disableVerticalSwipes?.();
+    telegram.setHeaderColor("#000000");
+    telegram.setBackgroundColor("#000000");
+  } catch { /* Older Telegram versions can use their default colors. */ }
+  telegram.BackButton?.onClick(goBack);
+  if (isTelegram && telegram.initDataUnsafe?.user?.first_name) $("name").value = telegram.initDataUnsafe.user.first_name.slice(0, 32);
+}
+
+function applySettings(data) {
+  settings = { ...settings, ...data };
+  $("media-limit").textContent = `Фото до 10 МБ · видео до ${settings.max_video_duration} сек и 30 МБ`;
+  if (data.options && JSON.stringify(data.options) !== JSON.stringify(options)) { options = data.options; renderChoices(); }
+  if (data.resort_groups && JSON.stringify(data.resort_groups) !== JSON.stringify(resortGroups)) {
+    resortGroups = data.resort_groups;
+    renderResortField($("resort").value);
+  }
+  updateDates();
+}
+
+const settingsUrl = apiUrl("settings");
+const settingsReady = isTelegram ? Promise.resolve() : fetch(settingsUrl, {headers: apiHeaders(settingsUrl)})
+  .then((response) => response.json()).then(applySettings)
+  .catch(() => { /* Keep the same form available for a browser preview. */ });
+;
+const photoViewer = $("photo-viewer");
+const photoStage = $("photo-stage");
+const photoFull = $("photo-full");
+let photoSession = null;
+let photoScale = 1;
+let photoX = 0;
+let photoY = 0;
+let lastPhotoTap = 0;
+const photoPointers = new Map();
+let photoGesture = null;
+
+function clampPhoto() {
+  const width = photoStage.clientWidth;
+  const height = photoStage.clientHeight;
+  if (!photoFull.naturalWidth || !photoFull.naturalHeight) return;
+  const fit = Math.min(width / photoFull.naturalWidth, height / photoFull.naturalHeight);
+  const limitX = Math.max(0, (photoFull.naturalWidth * fit * photoScale - width) / 2);
+  const limitY = Math.max(0, (photoFull.naturalHeight * fit * photoScale - height) / 2);
+  photoX = Math.min(limitX, Math.max(-limitX, photoX));
+  photoY = Math.min(limitY, Math.max(-limitY, photoY));
+}
+
+function drawPhoto() {
+  clampPhoto();
+  photoFull.style.transform = `translate(${photoX}px, ${photoY}px) scale(${photoScale})`;
+  if (photoScale > 1.25) void loadPhotoDetail();
+}
+
+function photoPoint(event) {
+  const bounds = photoStage.getBoundingClientRect();
+  return {x: event.clientX - bounds.left - bounds.width / 2,
+          y: event.clientY - bounds.top - bounds.height / 2};
+}
+
+function gestureGeometry() {
+  const [first, second] = photoPointers.values();
+  return second ? {x: (first.x + second.x) / 2, y: (first.y + second.y) / 2,
+                   distance: Math.hypot(first.x - second.x, first.y - second.y)}
+                : first ? {...first, distance: 0} : null;
+}
+
+function beginPhotoGesture() {
+  const geometry = gestureGeometry();
+  photoGesture = geometry && {...geometry, scale: photoScale, panX: photoX, panY: photoY,
+    started: performance.now(), moved: false, multiple: photoPointers.size > 1};
+}
+
+function zoomPhoto(scale, point) {
+  const next = Math.max(1, Math.min(4, scale));
+  const factor = next / photoScale;
+  photoX = point.x - (point.x - photoX) * factor;
+  photoY = point.y - (point.y - photoY) * factor;
+  photoScale = next;
+  drawPhoto();
+}
+
+async function loadPhotoDetail() {
+  const session = photoSession;
+  if (!session || session.detailRequested || previewMode) return;
+  session.detailRequested = true;
+  const person = session.person;
+  const query = new URLSearchParams({size: "detail", version: person.media_version || ""});
+  try {
+    const blob = await withDeadline(session.controller.signal, 30000, async signal => {
+      const url = apiUrl("media/" + person.public_id + "?" + query);
+      const response = await fetch(url, {
+        signal, headers: apiHeaders(url, {Authorization: "tma " + initData}), cache: "no-store"
+      });
+      if (!response.ok) throw new Error("Фото недоступно");
+      return response.blob();
+    });
+    if (photoSession !== session || session.controller.signal.aborted) return;
+    const url = URL.createObjectURL(blob);
+    // Keep the displayed image until the detailed version has decoded.
+    const detailed = new Image();
+    detailed.src = url;
+    try { await detailed.decode(); }
+    catch { URL.revokeObjectURL(url); return; }
+    if (photoSession !== session) { URL.revokeObjectURL(url); return; }
+    session.detailUrl = url;
+    photoFull.src = url;
+  } catch { /* The optimized picture remains visible and can still be zoomed. */ }
+}
+
+function showPhoto(person, displayedUrl) {
+  if (photoViewer.open || !displayedUrl) return;
+  photoSession = {person, controller: new AbortController(), detailRequested: false, detailUrl: null};
+  photoScale = 1;
+  photoX = photoY = 0;
+  lastPhotoTap = 0;
+  photoPointers.clear();
+  photoGesture = null;
+  photoFull.alt = person.name;
+  photoFull.src = displayedUrl;
+  photoFull.style.transform = "";
+  photoViewer.showModal();
+  telegram?.BackButton?.show();
+  const session = photoSession;
+  // The card may still be showing its small preview.
+  loadAsset(person).then(url => {
+    if (photoSession === session && url && !session.detailUrl) photoFull.src = url;
+  }).catch(() => {});
+}
+
+photoFull.addEventListener("load", drawPhoto);
+$("photo-close").onclick = () => photoViewer.close();
+photoViewer.addEventListener("close", () => {
+  photoSession?.controller.abort();
+  if (photoSession?.detailUrl) URL.revokeObjectURL(photoSession.detailUrl);
+  photoSession = null;
+  photoFull.removeAttribute("src");
+  photoPointers.clear();
+  photoGesture = null;
+  telegram?.BackButton?.hide();
+});
+
+photoStage.addEventListener("pointerdown", event => {
+  if (event.button !== 0 || photoPointers.size >= 2) return;
+  photoStage.setPointerCapture(event.pointerId);
+  photoPointers.set(event.pointerId, photoPoint(event));
+  beginPhotoGesture();
+});
+
+photoStage.addEventListener("pointermove", event => {
+  if (!photoPointers.has(event.pointerId) || !photoGesture) return;
+  photoPointers.set(event.pointerId, photoPoint(event));
+  const current = gestureGeometry();
+  const start = photoGesture;
+  if (Math.hypot(current.x - start.x, current.y - start.y) > 8 || photoPointers.size > 1) start.moved = true;
+  if (photoPointers.size === 2 && start.distance > 0) {
+    photoScale = Math.max(1, Math.min(4, start.scale * current.distance / start.distance));
+    const factor = photoScale / start.scale;
+    photoX = current.x - (start.x - start.panX) * factor;
+    photoY = current.y - (start.y - start.panY) * factor;
+  } else if (photoScale > 1) {
+    photoX = start.panX + current.x - start.x;
+    photoY = start.panY + current.y - start.y;
+  }
+  drawPhoto();
+});
+
+function endPhotoPointer(event) {
+  if (!photoPointers.has(event.pointerId)) return;
+  const tap = event.type === "pointerup" && photoGesture && !photoGesture.moved
+    && !photoGesture.multiple && photoPointers.size === 1 && performance.now() - photoGesture.started < 300;
+  const point = photoPoint(event);
+  photoPointers.delete(event.pointerId);
+  if (photoPointers.size) {
+    beginPhotoGesture();
+    photoGesture.multiple = true;
+  } else {
+    photoGesture = null;
+    if (tap) {
+      const now = performance.now();
+      if (lastPhotoTap && now - lastPhotoTap < 320) {
+        zoomPhoto(photoScale > 1 ? 1 : 2.5, point);
+        lastPhotoTap = 0;
+      } else lastPhotoTap = now;
+    } else lastPhotoTap = 0;
+  }
+}
+
+photoStage.addEventListener("pointerup", endPhotoPointer);
+photoStage.addEventListener("pointercancel", endPhotoPointer);
+photoStage.addEventListener("lostpointercapture", endPhotoPointer);
+photoStage.addEventListener("wheel", event => {
+  event.preventDefault();
+  zoomPhoto(photoScale * Math.exp(-event.deltaY * .002), photoPoint(event));
+}, {passive: false});
+window.addEventListener("resize", () => { if (photoViewer.open) drawPhoto(); });
+
+// Prevent the WebView itself from zooming; the photo viewer implements its own zoom.
+for (const name of ["gesturestart", "gesturechange", "gestureend"]) {
+  document.addEventListener(name, event => event.preventDefault(), {passive: false});
+}
+document.addEventListener("touchmove", event => {
+  if (event.touches.length > 1 && event.cancelable) event.preventDefault();
+}, {passive: false});
+;
+function renderDashboard() {
+  const bar = el("div", "dashboard-bar");
+  const identity = el("div", "dashboard-group");
+  const shortcuts = el("div", "dashboard-group");
+  const avatar = button("Мой профиль", "dashboard-avatar", () => openTab("profile"));
+  avatar.textContent = "";
+  avatar.setAttribute("aria-label", "Мой профиль");
+  avatar.append(portrait(home.profile, true), el("span", "dashboard-profile-dot"));
+
+  const notifications = button("Уведомления", "dashboard-icon dashboard-notifications", openNotifications, "bell");
+  notifications.append(el("span", "dashboard-dot"));
+  const friends = button("Друзья", "dashboard-icon", showFriends, "people");
+  const location = button("Выбрать курорт", "dashboard-icon", showResortPicker, "peak");
+  identity.append(avatar, notifications);
+  shortcuts.append(friends, location);
+  bar.append(identity, shortcuts);
+
+  const hero = el("section", "dashboard-hero");
+  const group = resortGroup(home.profile.resort);
+  const zone = group?.zones[home.profile.resort];
+  const activeLocation = button(zone || group?.name || "Выбрать курорт", "dashboard-location", showResortPicker);
+  if (group && zone && group.name !== zone) activeLocation.title = group.name + " · " + zone;
+  activeLocation.prepend(icon("pin"));
+  const title = el("h1", "dashboard-title", "Найди компанию для катания на лыжах и сноуборде");
+  hero.append(activeLocation, title);
+
+  const routes = el("div", "dashboard-routes");
+  routes.append(
+    dashboardRoute("Поиск команд", "Комнаты для групповых выездов", "people", () => openTab("rooms")),
+    dashboardRoute("Поиск райдеров", "Анкеты и взаимные отклики", "like", () => openTab("search"))
+  );
+  const invite = button("Пригласить друзей", "dashboard-invite", showInvite);
+  invite.prepend(icon("share"));
+  invite.append(icon("arrow"));
+  view.append(bar, hero, routes, invite);
+  updateDashboardNotificationBadge();
+}
+
+function updateDashboardNotificationBadge() {
+  const dot = view.querySelector(".dashboard-notifications .dashboard-dot");
+  if (dot) dot.hidden = !(chatRequests(home).length || home.friend_requests?.length || home.team_notices?.length
+    || home.team_invites?.length
+    || home.group_dialogs?.some(room => room.unread) || home.profile.until < home.today);
+}
+
+function dashboardRoute(title, subtitle, symbol, onClick) {
+  const control = button("", "dashboard-route", onClick);
+  const row = el("div", "dashboard-route-icons");
+  row.append(icon(symbol), icon("arrow"));
+  control.append(row, el("strong", "", title), el("span", "", subtitle));
+  return control;
+}
+
+function showResortPicker() {
+  const current = home.profile.resort;
+  const list = el("div", "picker-list");
+  for (const group of resortGroups) {
+    const item = button(group.name, "choice picker-option", () => {
+      if (Object.keys(group.zones).length) showResortZones(group, current);
+      else if (current === group.all) sheet.close();
+      else void act("resort", null, {resort: group.all});
+    });
+    item.setAttribute("aria-pressed", String(resortGroup(current) === group));
+    if (Object.keys(group.zones).length) item.append(icon("arrow"));
+    list.append(item);
+  }
+  showSheet("Выбрать курорт", list);
+}
+
+function showResortZones(group, current) {
+  let selected = resortGroup(current) === group ? current : group.all;
+  const list = el("div", "picker-list");
+  const save = button("Сохранить курорт", "primary resort-save", () => {
+    if (selected === current) sheet.close();
+    else void act("resort", null, {resort: selected});
+  });
+  for (const [code, name] of [[group.all, "Любая зона"], ...Object.entries(group.zones)]) {
+    const item = button(name, "choice picker-option", () => {
+      selected = code;
+      for (const option of list.children) option.setAttribute("aria-pressed", String(option === item));
+    });
+    item.setAttribute("aria-pressed", String(selected === code));
+    list.append(item);
+  }
+  const back = button("← Все курорты", "text-button picker-back", showResortPicker);
+  showSheet(group.name, back, list, save);
+}
+
+function renderDemoRooms() {
+  view.append(el("p", "rooms-caption", "Демо-комнаты · вступление пока недоступно"));
+  const group = resortGroup(home.profile.resort);
+  const zone = group?.zones[home.profile.resort] || group?.name || "На курорте";
+  const rooms = [
+    {name: "Первый подъём", time: "Утро", style: "По трассам", people: "3 / 6"},
+    {name: "Спокойные спуски", time: "День", style: "Для начинающих", people: "2 / 5"},
+    {name: "Вечер на склоне", time: "Вечер", style: "Любой уровень", people: "4 / 8"},
+  ];
+  for (const room of rooms) {
+    const card = el("article", "room-card");
+    const details = el("div", "");
+    details.append(el("h2", "", room.name), el("p", "", [zone, room.time, room.style].join(" · ")));
+    const count = el("span", "room-count", room.people);
+    count.setAttribute("aria-label", "Участники " + room.people);
+    count.prepend(icon("people"));
+    card.append(details, count);
+    view.append(card);
+  }
+}
+
+function openNotifications() {
+  const content = el("div", "notification-list");
+  fillNotifications(content);
+  showSheet("Уведомления", content);
+  void refreshHome(true, true, {allowSheet: true}).then(() => {
+    if (content.isConnected && sheet.open) fillNotifications(content);
+  });
+}
+
+let refreshingMessageNotices = false;
+let messageNoticesRevision = 0;
+let lastNotices = null;
+let lastNoticesPoll = 0;
+
+function retainMessageMedia(people, previous) {
+  const known = new Map(previous.map(person => [person.public_id, person]));
+  return people.map(person => {
+    const old = known.get(person.public_id);
+    if (old && old.media_version === person.media_version && person.media) {
+      for (const key of ["preview", "avatar", "video_ticket"]) {
+        if (old[key]) person[key] = old[key];
+      }
+    }
+    return person;
+  });
+}
+
+async function refreshMessageNotices() {
+  if (refreshingMessageNotices || document.hidden || $("home").hidden || loading || !settings.team_notifications) return;
+  refreshingMessageNotices = true;
+  lastNoticesPoll = Date.now();
+  const revision = messageNoticesRevision;
+  const previous = home;
+  try {
+    const version = lastNotices?.home === previous && lastNotices.revision === revision ? lastNotices.version : "";
+    const data = await teamRequest(versionedRoute("team-notifications", version));
+    if ($("home").hidden || loading || revision !== messageNoticesRevision || home !== previous) return;
+    if (data.unchanged) return;
+    lastNotices = {home: previous, revision, version: data.version};
+    delete data.version;
+    if (data.matches) data.matches = retainMessageMedia(data.matches, home.matches);
+    if (data.incoming_requests) data.incoming_requests = retainMessageMedia(data.incoming_requests, chatRequests(home));
+    const changed = Object.entries(data).some(([key, value]) => JSON.stringify(home[key]) !== JSON.stringify(value));
+    if (!changed) return;
+    Object.assign(home, data);
+    updateDashboardNotificationBadge();
+    updateMessageBadge();
+    const content = sheet.open && sheet.querySelector(".notification-list");
+    if (content) fillNotifications(content);
+    if (tab === "meetings" && meetingSection !== "history" && !directThread && !sheet.open) renderHome();
+  } catch { /* The next refresh will retry without interrupting the current screen. */ }
+  finally { refreshingMessageNotices = false; }
+}
+
+setInterval(() => {
+  const inChat = directThread || (tab === "rooms" && teamRoomId);
+  if (!inChat || Date.now() - lastNoticesPoll >= 9500) void refreshMessageNotices();
+}, 3500);
+
+function fillNotifications(content) {
+  const rides = [], friends = [], teams = [];
+  function teamNotice(team, message) {
+    const item = button("", "sheet-action team-notice", () => {
+      sheet.close();
+      openTeam(team.id, "messages");
+    });
+    item.append(el("strong", "", team.title), el("span", "", message));
+    teams.push(item);
+  }
+  for (const team of home.group_dialogs || []) {
+    if (team.unread) teamNotice(team, team.unread_count > 1
+      ? "Непрочитанные сообщения · " + team.unread_count : "Новое сообщение");
+  }
+  for (const invite of home.team_invites || []) teamNotice(invite, "Приглашение от " + invite.sender);
+  for (const team of home.team_notices || []) {
+    const message = team.kind !== "join" ? "Набор завершён" : team.count > 1
+      ? "Новые участники · " + team.count : "Новый участник · " + team.name;
+    teamNotice(team, message);
+  }
+  if (home.profile.until < home.today) {
+    rides.push(button("Период катания закончился · обновить даты", "sheet-action", () => {
+      sheet.close();
+      void editOwn();
+    }));
+  }
+  for (const person of chatRequests(home)) {
+    rides.push(button(person.name + " · запрос на общение", "sheet-action", () => {
+      sheet.close();
+      void openTab("meetings", undefined, "matches");
+      showChatRequest(person);
+    }));
+  }
+  for (const person of home.friend_requests || []) {
+    friends.push(button(person.name + " хочет добавить тебя в друзья", "sheet-action", () => showFriendRequest(person)));
+  }
+  for (const match of home.matches.slice(0, 3)) {
+    rides.push(button("Взаимный отклик с " + match.name, "sheet-action", () => {
+      sheet.close();
+      openDirectChat(match);
+    }));
+  }
+  const groups = [
+    ["Команды", "people", teams], ["Друзья", "personPlus", friends], ["Катание", "peak", rides]
+  ].filter(([, , items]) => items.length).map(([label, symbol, items]) => {
+    const section = el("section", "notice-group");
+    const heading = el("h3", "sheet-section-title", label);
+    heading.prepend(icon(symbol));
+    section.append(heading, ...items);
+    return section;
+  });
+  content.replaceChildren(...(groups.length ? groups : [el("p", "sheet-caption", "Пока нет важных уведомлений.")]));
+}
+
+function isFriend(person) {
+  return home.friends?.some(friend => friend.public_id === person.public_id) || false;
+}
+
+function friendButton(person, compact = false) {
+  if (isFriend(person)) {
+    return compact ? friendMenuButton(person) : el("span", "friend-status", "В друзьях");
+  }
+  const pending = home.sent_friend_requests?.includes(person.public_id);
+  const incoming = home.friend_requests?.find(request => request.public_id === person.public_id);
+  const label = pending ? "Запрос отправлен"
+    : incoming ? "Ответить на запрос" : "Добавить в друзья";
+  const symbol = pending ? "check" : "personPlus";
+  const control = button(label, compact ? "meeting-friend friend-toggle" : "choice friend-toggle", () => {
+    if (incoming) showFriendRequest(incoming);
+    else void act("request_friend", person);
+  }, compact ? symbol : undefined);
+  control.toggleAttribute("data-friend-waiting", Boolean(pending));
+  if (!compact) control.prepend(icon(symbol));
+  return control;
+}
+
+function removeFriendAction(person) {
+  return button("Убрать из друзей", "sheet-action danger friend-remove", () => act("remove_friend", person));
+}
+
+function friendMenuButton(person) {
+  return button("Действия с другом", "round-button friend-menu",
+    () => showSheet(person.name, removeFriendAction(person)), "more");
+}
+
+function showFriendRequest(person) {
+  const content = el("div", "friend-preview");
+  content.append(portrait(person), details(person, profileMenuButton(person)));
+  const decisions = el("div", "friend-decisions");
+  decisions.append(
+    button("Отклонить", "choice friend-decision", () => act("decline_friend", person)),
+    button("Принять", "primary friend-decision", () => act("accept_friend", person))
+  );
+  showSheet("Запрос в друзья", content, decisions);
+}
+
+function showFriends() {
+  const requests = el("div", "notification-list");
+  for (const person of home.friend_requests || []) {
+    requests.append(button("Запрос от " + person.name, "sheet-action", () => showFriendRequest(person)));
+  }
+  const rows = el("div", "friends-list");
+  for (const person of home.friends || []) {
+    const row = button("", "friend-row", () => showFriend(person));
+    const text = el("div", "meeting-text");
+    text.append(el("strong", "", person.name),
+      el("span", "", person.friend_source === "invite" ? "По твоему приглашению" : options.resort[person.resort]));
+    row.append(portrait(person, true), text, icon("arrow"));
+    rows.append(row);
+  }
+  const invite = button("Пригласить друзей", "choice", showInvite);
+  const content = requests.childElementCount ? [requests] : [];
+  if (rows.childElementCount) content.push(rows);
+  else if (!content.length) content.push(el("p", "sheet-caption",
+    "Добавляй райдеров из анкет или приглашай друзей по ссылке."));
+  if (home.possible_friends?.length) {
+    const suggested = el("section", "friends-list");
+    suggested.append(el("h3", "sheet-section-title", "Возможные друзья"));
+    for (const person of home.possible_friends) {
+      const row = button("", "friend-row", () => showTeammate(person));
+      const text = el("div", "meeting-text");
+      text.append(el("strong", "", person.name), el("span", "", "Из прошлой команды"));
+      row.append(portrait(person, true), text, icon("arrow"));
+      suggested.append(row);
+    }
+    content.push(suggested);
+  }
+  showSheet("Друзья", ...content, invite);
+}
+
+function showTeammate(person) {
+  const back = button("← К друзьям", "text-button picker-back", showFriends);
+  const content = el("div", "friend-preview");
+  content.append(portrait(person), details(person, profileMenuButton(person)), friendButton(person));
+  showSheet("Профиль райдера", back, content);
+}
+
+function showFriend(person) {
+  const back = button("← К друзьям", "text-button picker-back", showFriends);
+  const match = home.matches.find(item => item.public_id === person.public_id);
+  const content = el("div", "friend-preview");
+  content.append(portrait(person), details(person, profileMenuButton(person)));
+  if (match) {
+    content.append(button("Открыть личный чат", "primary", () => {
+      sheet.close();
+      openDirectChat(match);
+    }));
+  }
+  showSheet("Профиль друга", back, content);
+}
+
+const INVITE_MESSAGE = "Поедем кататься? Найдём своих на склоне в Stoker.";
+
+function showInvite() {
+  const link = home.invite_link;
+  if (!link) return showSheet("Пригласить друзей", el("p", "sheet-caption", "Приглашения доступны в Telegram."));
+  const send = button("Поделиться в Telegram", "primary", () => shareInvite(link, send));
+  const copy = button("Скопировать ссылку", "choice", async () => {
+    try {
+      await navigator.clipboard.writeText(link);
+      copy.textContent = "Ссылка скопирована";
+    } catch {
+      const field = el("input", "invite-link");
+      field.value = link;
+      field.readOnly = true;
+      field.setAttribute("aria-label", "Ссылка-приглашение");
+      $("sheet-body").append(field);
+      field.select();
+      copy.hidden = true;
+    }
+  });
+  showSheet("Пригласить друзей", el("p", "sheet-caption",
+    "Когда друг создаст анкету по ссылке, он получит запрос в друзья."), send, copy);
+}
+
+async function shareInvite(link, control) {
+  if (telegram?.shareMessage && telegram.isVersionAtLeast?.("8.0")) {
+    control.disabled = true;
+    try {
+      const prepared = await withDeadline(null, 6000, signal => requestAPI("invite", {method: "POST", signal}));
+      if (control.isConnected && prepared.id) {
+        telegram.shareMessage(prepared.id);
+        return;
+      }
+      if (!control.isConnected) return;
+    } catch { /* Older clients and transient API failures can use the Telegram share link. */ }
+    finally { control.disabled = false; }
+  }
+  if (!control.isConnected) return;
+  openTelegramShare(link, INVITE_MESSAGE);
+}
+
+function openTelegramShare(link, text) {
+  const share = "https://t.me/share/url?" + new URLSearchParams({url: link, text});
+  if (telegram?.openTelegramLink) telegram.openTelegramLink(share);
+  else location.href = share;
+}
+;
+function messageRequest(payload) {
+  return {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)};
+}
+
+function chatHeader({title, subtitle, avatar, backLabel, back, openLabel, open}) {
+  const header = el("header", "conversation-header");
+  header.append(button(backLabel, "round-button conversation-back", back, "chevronBack"));
+  const heading = el("h1", "conversation-heading");
+  if (!open) {
+    heading.textContent = title;
+  } else {
+    const target = button("", "conversation-target", open);
+    target.setAttribute("aria-label", openLabel);
+    const text = el("span", "conversation-label");
+    text.append(el("strong", "conversation-name", title), el("span", "conversation-subtitle", subtitle));
+    target.append(avatar, text, icon("chevronNext"));
+    heading.append(target);
+  }
+  header.append(heading);
+  return header;
+}
+
+function groupAvatar() {
+  const avatar = el("span", "group-avatar");
+  avatar.append(icon("people"));
+  return avatar;
+}
+
+function showRiderSheet(person, own = false) {
+  const picture = portrait(person);
+  const content = [picture, details(person, own ? null : profileMenuButton(person))];
+  if (!own) content.push(friendButton(person));
+  showSheet(own ? "Твоя анкета" : "Профиль райдера", ...content);
+}
+
+const chatOutboxes = new Map();
+const messageTimeout = 15000;
+
+function appendConfirmedMessage(messages, message) {
+  if (messages.some(item => item.id === message.id)) return messages;
+  return [...messages, message].sort((a, b) => a.id - b.id).slice(-60);
+}
+
+async function postChatMessage(route, message, signal) {
+  const body = messageRequest({text: message.body, key: message.client_key});
+  const endpoint = route + "?compact=1";
+  const initialBase = activeApiBase;
+  try {
+    return await requestAPI(endpoint, {...body, signal}, initialBase);
+  } catch (error) {
+    if (signal.aborted || !isConnectionError(error) || !window.MINI_APP_API_MANIFEST) throw error;
+    await connectAPI("settings", signal, initialBase);
+    return requestAPI(endpoint, {...body, signal});
+  }
+}
+
+function chatOutbox(route) {
+  if (!chatOutboxes.has(route)) chatOutboxes.set(route, {route, pending: [], running: false});
+  return chatOutboxes.get(route);
+}
+
+function queueChatMessage(outbox, message) {
+  message.status = "sending";
+  message.controller = new AbortController();
+  message.timer = setTimeout(() => {
+    message.controller.abort();
+    message.status = "failed";
+    outbox.redraw();
+  }, messageTimeout);
+  outbox.redraw();
+  void sendQueuedMessages(outbox);
+}
+
+async function sendQueuedMessages(outbox) {
+  if (outbox.running) return;
+  outbox.running = true;
+  try {
+    let message;
+    while ((message = outbox.pending.find(item => item.status === "sending"))) {
+      const {signal} = message.controller;
+      try {
+        const data = await postChatMessage(outbox.route, message, signal);
+        if (signal.aborted) continue;
+        clearTimeout(message.timer);
+        outbox.pending = outbox.pending.filter(item => item !== message);
+        outbox.apply(data);
+        outbox.redraw();
+      } catch (error) {
+        if (signal.aborted) continue;
+        if (error.status === 429) {
+          await new Promise(resolve => setTimeout(resolve, 1000));
+          continue;
+        }
+        clearTimeout(message.timer);
+        message.status = "failed";
+        outbox.redraw();
+      }
+    }
+  } finally {
+    outbox.running = false;
+  }
+}
+
+function messageComposer(label, draft, outbox, {apply, redraw}) {
+  Object.assign(outbox, {apply, redraw});
+  const form = el("form", "team-compose");
+  const input = el("textarea", "");
+  input.rows = 1;
+  input.maxLength = 500;
+  input.placeholder = label;
+  input.setAttribute("aria-label", label);
+  input.value = draft.text;
+  const send = button("Отправить", "round-button", null, "send");
+  send.type = "submit";
+  send.disabled = !input.value.trim();
+  send.onpointerdown = event => {
+    if (document.activeElement === input) event.preventDefault();
+  };
+  input.oninput = () => {
+    draft.text = input.value;
+    send.disabled = !input.value.trim();
+  };
+  form.onsubmit = event => {
+    event.preventDefault();
+    const text = draft.text.trim();
+    if (!text) return;
+    const key = window.crypto.randomUUID?.() || `msg-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    const message = {id: key, client_key: key, body: text, self: true, sent_at: new Date().toISOString()};
+    draft.text = input.value = "";
+    send.disabled = true;
+    outbox.pending.push(message);
+    queueChatMessage(outbox, message);
+  };
+  form.append(input, send);
+  return form;
+}
+
+let restingChatHeight = window.visualViewport?.height || window.innerHeight;
+let chatKeyboard = false;
+
+function syncChatViewport() {
+  const homeScreen = $("home");
+  const viewport = window.visualViewport;
+  const height = viewport?.height || window.innerHeight;
+  const composer = document.activeElement?.closest(".team-compose");
+  if (!composer && !chatKeyboard) restingChatHeight = height;
+  const inset = Math.max(0, window.innerHeight - height - (viewport?.offsetTop || 0));
+  const keyboard = Boolean(composer && (inset > 80 || restingChatHeight - height > 80));
+  homeScreen.toggleAttribute("data-chat-keyboard", keyboard);
+  homeScreen.style.setProperty("--chat-keyboard-inset", keyboard ? Math.round(inset) + "px" : "0px");
+  if (composer && keyboard !== chatKeyboard) {
+    requestAnimationFrame(() => {
+      const log = composer.closest(".team-chat")?.querySelector(".team-chat-log");
+      if (!log || !composer.contains(document.activeElement)) return;
+      scrollChatToLatest(log);
+    });
+  }
+  chatKeyboard = keyboard;
+}
+
+document.addEventListener("focusin", syncChatViewport);
+document.addEventListener("focusout", () => requestAnimationFrame(syncChatViewport));
+window.addEventListener("resize", syncChatViewport);
+window.visualViewport?.addEventListener("resize", syncChatViewport);
+window.visualViewport?.addEventListener("scroll", syncChatViewport);
+
+let keyboardSwipe = null;
+document.addEventListener("touchstart", event => {
+  keyboardSwipe = null;
+  const input = document.activeElement;
+  const form = input?.closest(".team-compose");
+  if (!chatKeyboard || !form || event.touches.length !== 1
+      || event.target.closest?.(".team-chat") !== form.closest(".team-chat") || form.contains(event.target)) return;
+  const touch = event.touches[0];
+  if (touch.clientY >= form.getBoundingClientRect().top) return;
+  keyboardSwipe = {input, form, x: touch.clientX, y: touch.clientY};
+}, {passive: true});
+document.addEventListener("touchmove", event => {
+  if (!keyboardSwipe || event.touches.length !== 1) return;
+  const {input, form, x, y} = keyboardSwipe;
+  const touch = event.touches[0];
+  const distance = touch.clientY - y;
+  if (!chatKeyboard || document.activeElement !== input || distance < -10
+      || Math.abs(touch.clientX - x) > Math.max(24, distance)) {
+    keyboardSwipe = null;
+    return;
+  }
+  if (distance >= 28 && touch.clientY >= form.getBoundingClientRect().bottom - 26) {
+    keyboardSwipe = null;
+    input.blur();
+  }
+}, {passive: true});
+for (const event of ["touchend", "touchcancel"]) {
+  document.addEventListener(event, () => { keyboardSwipe = null; }, {passive: true});
+}
+
+function scrollChatToLatest(log) {
+  const composer = log.closest(".team-chat")?.querySelector(".team-compose");
+  if (!composer || composer.hidden || !log.isConnected) return;
+  const covered = log.getBoundingClientRect().bottom - composer.getBoundingClientRect().top + 8;
+  if (covered > 0) window.scrollBy(0, covered);
+}
+
+function renderChatMessages(log, confirmed, emptyText, {openAtLatest = false, outbox} = {}) {
+  const keys = new Set(confirmed.filter(item => item.self && item.client_key).map(item => item.client_key));
+  outbox.pending = outbox.pending.filter(item => {
+    if (!keys.has(item.client_key)) return true;
+    clearTimeout(item.timer);
+    item.controller.abort();
+    return false;
+  });
+  const items = [...confirmed, ...outbox.pending];
+  const signature = JSON.stringify(items.map(({controller, timer, ...item}) => item));
+  if (signature === log.dataset.messages) return;
+  const initial = log.dataset.messages === undefined;
+  const composer = log.closest(".team-chat").querySelector(".team-compose");
+  const logBottom = log.getBoundingClientRect().bottom;
+  const composerTop = composer.getBoundingClientRect().top;
+  const atBottom = logBottom <= composerTop + 48 && logBottom > 0;
+  const previousLast = log.lastElementChild?.dataset.messageId;
+  log.dataset.messages = signature;
+  const messages = items.map(item => {
+    const system = item.kind === "leave";
+    const bubble = el("article", system ? "team-system-message" : "team-message" + (item.self ? " own" : ""));
+    bubble.dataset.messageId = item.client_key || item.id;
+    if (!system && (item.name || item.self)) bubble.append(el("strong", "", item.self ? "Ты" : item.name));
+    bubble.append(el("p", "", item.body));
+    const meta = el("div", "message-meta");
+    const timestamp = new Date(item.sent_at.endsWith("Z") ? item.sent_at : item.sent_at.replace(" ", "T") + "Z");
+    if (!Number.isNaN(timestamp.getTime())) {
+      meta.append(el("time", "message-time",
+        timestamp.toLocaleTimeString("ru-RU", {hour: "2-digit", minute: "2-digit"})));
+    }
+    if (item.status === "failed") {
+      meta.append(button("Не отправлено. Повторить", "message-retry",
+        () => queueChatMessage(outbox, item), "messageFailed"));
+    } else if (item.self && !system) {
+      const label = item.status === "sending" ? "Отправляется" : "Отправлено";
+      const status = el("span", "message-state");
+      status.title = label;
+      status.setAttribute("role", "img");
+      status.setAttribute("aria-label", label);
+      status.append(icon(item.status === "sending" ? "clock" : "check"));
+      meta.append(status);
+    }
+    bubble.append(meta);
+    return bubble;
+  });
+  log.replaceChildren(...(messages.length ? messages : [el("p", "sheet-caption", emptyText)]));
+  const last = items[items.length - 1];
+  if (last && (initial ? openAtLatest : atBottom || (last.self && String(last.client_key || last.id) !== previousLast))) {
+    requestAnimationFrame(() => scrollChatToLatest(log));
+  }
+}
+;
+let teamSection = "available";
+let teamFilters = {date: "", level: "", resort: ""};
+let teamList = null;
+let teamRoomId = null;
+let teamRoom = null;
+let teamRevision = 0;
+let teamReading = false;
+let teamWriting = false;
+let teamError = "";
+let teamDraft = {text: ""};
+let teamOrigin = "rooms";
+let teamReadAttempt = null;
+let teamInfoOpen = false;
+let teamChatScroll = null;
+let teamInviteToken = null;
+const teamMemberPlural = new Intl.PluralRules("ru");
+
+function teamRequest(route, params = {}) {
+  return withDeadline(null, 8000, signal => requestAPI(route, {...params, signal}));
+}
+
+function renderRooms() {
+  if (!settings.teams || previewMode) return renderDemoRooms();
+  view.querySelector(".meetings-title")?.remove();
+  const area = el("section", "team-content");
+  area.id = "team-content";
+  view.append(area);
+  drawTeams();
+  void refreshTeams();
+}
+
+function clearTeamSelection() {
+  teamRoomId = null;
+  teamRoom = null;
+  teamError = "";
+  teamDraft = {text: ""};
+  teamOrigin = "rooms";
+  teamReadAttempt = null;
+  teamInfoOpen = false;
+  teamChatScroll = null;
+  teamInviteToken = null;
+  teamRevision++;
+  teamReading = false;
+}
+
+function openTeam(id, origin = "rooms", data, inviteToken = null) {
+  if (teamRoomId !== id) clearTeamSelection();
+  teamRoomId = id;
+  teamOrigin = origin;
+  teamInviteToken = inviteToken;
+  if (tab !== "rooms") void openTab("rooms", data);
+  else {
+    window.scrollTo(0, 0);
+    drawTeams();
+    void refreshTeams();
+  }
+}
+
+function openTeamList(section = teamSection) {
+  const origin = teamOrigin;
+  teamSection = section;
+  clearTeamSelection();
+  if (origin === "messages") return openTab("meetings", undefined, "groups");
+  window.scrollTo(0, 0);
+  drawTeams();
+  void refreshTeams();
+}
+
+async function refreshTeams() {
+  if (!$("team-content") || teamWriting) return;
+  const revision = ++teamRevision;
+  teamReading = true;
+  const filters = {...teamFilters, resort: teamSearchResort()};
+  const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value));
+  const route = teamRoomId ? "teams/" + teamRoomId + teamInviteQuery() : "teams?" + query;
+  const previous = teamRoomId ? teamRoom : teamList;
+  try {
+    const data = await teamRequest(versionedRoute(route, previous?.version));
+    if (revision !== teamRevision || tab !== "rooms") return;
+    if (data.unchanged && !teamError) {
+      if (hasTeamChat(teamRoom) && !teamInfoOpen) updateTeamChat($("team-content"), teamRoom);
+      return;
+    }
+    if (data.unchanged) {
+      teamError = "";
+      drawTeams();
+      return;
+    }
+    const changed = Boolean(teamError) || JSON.stringify(data) !== JSON.stringify(previous);
+    teamError = "";
+    if (teamRoomId) teamRoom = data;
+    else teamList = data;
+    if (changed) drawTeams();
+    else if (hasTeamChat(teamRoom) && !teamInfoOpen) updateTeamChat($("team-content"), teamRoom);
+  } catch (error) {
+    if (revision !== teamRevision || tab !== "rooms") return;
+    if (teamRoomId && error.status === 404) {
+      toast(error.message);
+      openTeamList();
+      return;
+    }
+    if (teamError !== error.message) {
+      teamError = error.message || "Не удалось обновить команды.";
+      drawTeams();
+    }
+  } finally {
+    if (revision === teamRevision) teamReading = false;
+  }
+}
+
+function teamInviteQuery() {
+  return teamInviteToken ? "?invite=" + encodeURIComponent(teamInviteToken) : "";
+}
+
+async function openTeamInviteLink(data, token) {
+  try {
+    const room = await teamRequest("team-invites/" + token);
+    openTeam(room.id, "messages", data, token);
+  } catch (error) {
+    await openTab("meetings", data, "groups");
+    toast(error.message || "Не удалось открыть приглашение.");
+  }
+}
+
+async function teamOperation(id, operation, payload = {}, onSuccess) {
+  if (teamWriting) return;
+  teamWriting = true;
+  teamReading = false;
+  teamRevision++;
+  try {
+    const route = id ? `teams/${id}/${operation}` : "teams";
+    const data = await teamRequest(route, {method: "POST",
+      headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)});
+    onSuccess?.();
+    teamError = "";
+    if (tab !== "rooms" || (id && teamRoomId !== id)) return data;
+    if (data.left) {
+      teamWriting = false;
+      openTeamList("mine");
+      return data;
+    }
+    if (operation === "join") {
+      home.team_invites = (home.team_invites || []).filter(invite => invite.id !== id);
+      messageNoticesRevision++;
+      updateMessageBadge();
+    }
+    teamRoom = data;
+    teamRoomId = data.id;
+    drawTeams();
+    return data;
+  } catch (error) {
+    if (operation !== "seen") toast(error.message || "Не удалось сохранить изменение.");
+  } finally {
+    teamWriting = false;
+  }
+}
+
+let lastTeamPoll = 0;
+setInterval(() => {
+  const delay = hasTeamChat(teamRoom) && !teamInfoOpen ? 2300 : 4900;
+  if (tab === "rooms" && !document.hidden && !sheet.open && !teamReading && Date.now() - lastTeamPoll >= delay) {
+    lastTeamPoll = Date.now();
+    void refreshTeams();
+  }
+}, 2500);
+
+function teamDate(value) {
+  return formatDate(value).slice(0, 5);
+}
+
+function teamSearchResort() {
+  const current = home.profile.resort;
+  const group = resortGroup(current);
+  if (!group || !Object.keys(group.zones).length) return "";
+  const selected = teamFilters.resort;
+  return resortGroup(selected) === group ? selected : current;
+}
+
+function teamLevel(level) {
+  return options.level[level] || "Любой уровень";
+}
+
+function teamFields(label, input) {
+  const container = el("label", "team-field");
+  input.setAttribute("aria-label", label);
+  container.append(el("span", "", label), input);
+  return container;
+}
+
+function teamLevelSelect(value, anyLabel) {
+  const select = el("select", "");
+  select.append(new Option(anyLabel, ""),
+    ...Object.entries(options.level).map(([id, label]) => new Option(label, id)));
+  select.value = value;
+  return select;
+}
+
+function drawTeams() {
+  const area = $("team-content");
+  if (!area) return;
+  const canChat = hasTeamChat(teamRoom);
+  if (canChat && !teamInfoOpen && area.querySelector(".team-chat")?.dataset.team === teamRoomId) {
+    updateTeamChat(area, teamRoom);
+    return;
+  }
+  const info = area.querySelector(".team-info");
+  if (teamRoom && (teamInfoOpen || !canChat) && info?.dataset.team === teamRoomId) {
+    updateTeamInfo(info, teamRoom);
+    return;
+  }
+  area.replaceChildren();
+  syncChatViewport();
+  if (teamRoomId) return renderTeamDetail(area);
+  renderTeamList(area);
+}
+
+function renderTeamList(area) {
+  const heading = el("div", "team-heading");
+  heading.append(el("h1", "meetings-title", "Поиск команд"),
+    button("Создать комнату", "round-button team-create", createTeamWizard, "plus"));
+  area.append(heading);
+  const tabs = el("div", "filters team-tabs");
+  for (const [section, label] of [["available", "Поиск"], ["mine", "Мои команды"]]) {
+    const control = button(label, "choice", () => openTeamList(section));
+    control.setAttribute("aria-pressed", String(teamSection === section));
+    tabs.append(control);
+  }
+  area.append(tabs);
+  if (teamSection === "available") {
+    const filters = el("div", "team-filters");
+    const date = el("select", "");
+    date.append(new Option("Все даты", ""));
+    if (teamList) {
+      for (let offset = 0; offset <= 7; offset++) {
+        const day = new Date(teamList.first_date + "T12:00:00Z");
+        day.setUTCDate(day.getUTCDate() + offset);
+        const value = day.toISOString().slice(0, 10);
+        if (value > teamList.last_date) break;
+        date.append(new Option(offset === 0 ? "Сегодня" : offset === 1 ? "Завтра" : teamDate(value), value));
+      }
+    }
+    date.value = teamFilters.date;
+    const level = teamLevelSelect(teamFilters.level, "Любой");
+    const controls = [["date", date], ["level", level]];
+    const group = resortGroup(home.profile.resort);
+    const zones = Object.entries(group?.zones || {});
+    filters.append(teamFields("Дата", date), teamFields("Уровень", level));
+    if (zones.length) {
+      const zone = el("select", "");
+      zone.append(new Option("Все зоны", group.all), ...zones.map(([code, name]) => new Option(name, code)));
+      zone.value = teamSearchResort();
+      const field = teamFields("Зона катания", zone);
+      field.classList.add("team-filter-zone");
+      filters.append(field);
+      controls.push(["resort", zone]);
+    }
+    for (const [key, select] of controls) {
+      select.onchange = () => {
+        teamFilters[key] = select.value;
+        void refreshTeams();
+      };
+    }
+    area.append(filters);
+    area.append(el("p", "team-location", group?.name || options.resort[home.profile.resort]));
+  }
+  if (teamError) {
+    area.append(el("p", "sheet-caption", teamError), button("Повторить", "choice", refreshTeams));
+    return;
+  }
+  if (!teamList) {
+    area.append(el("p", "sheet-caption", "Загружаем команды…"));
+    return;
+  }
+  const rooms = teamList[teamSection];
+  if (!rooms.length) {
+    area.append(el("p", "sheet-caption", teamSection === "mine" ? "У тебя пока нет команд."
+      : "По выбранным фильтрам команд пока нет."));
+  }
+  for (const room of rooms) {
+    const control = button("", "room-card team-room-link", () => openTeam(room.id));
+    const content = el("div", "");
+    content.append(el("strong", "", room.title),
+      el("span", "", [teamDate(room.date), teamLevel(room.level), options.resort[room.resort]].join(" · ")));
+    const available = room.reserved_count ? "Свободно " + room.free_seats : `${room.size} / ${room.capacity}`;
+    const summary = el("span", "room-count", room.state === "closed" ? "Закрыта" :
+      room.state === "chat" ? "Чат" : available);
+    if (room.state === "open") summary.prepend(icon("people"));
+    control.append(content, summary);
+    area.append(control);
+  }
+}
+
+function createTeamWizard() {
+  if (!teamList) {
+    toast("Подожди, пока загрузятся даты.");
+    void refreshTeams();
+    return;
+  }
+  const profileResort = home.profile.resort;
+  const resort = resortGroup(profileResort);
+  const zones = Object.entries(resort?.zones || {});
+  const draft = {date: teamList.first_date, level: null, title: "", capacity: 4,
+    resort: zones.length && profileResort === resort.all ? "" : profileResort};
+  function chooseFilters() {
+    const zone = zones.length ? el("select", "") : null;
+    if (zone) {
+      zone.required = true;
+      zone.append(new Option("Выбрать зону", ""), ...zones.map(([code, name]) => new Option(name, code)));
+      zone.value = draft.resort;
+    }
+    const date = el("input", "");
+    date.type = "date";
+    date.required = true;
+    date.min = teamList.first_date;
+    date.max = teamList.last_date;
+    date.value = draft.date;
+    const level = teamLevelSelect(draft.level || "", "Любой");
+    const next = button("Дальше", "primary", () => {
+      if (zone && !zone.checkValidity()) return void zone.reportValidity();
+      if (!date.value || !date.checkValidity()) return void date.reportValidity();
+      Object.assign(draft, {resort: zone?.value || profileResort, date: date.value, level: level.value || null});
+      chooseSize();
+    });
+    const location = [el("p", "sheet-caption", resort?.name || options.resort[profileResort])];
+    if (zone) location.push(teamFields("Зона катания", zone));
+    showSheet("Новая команда · 1/2", ...location,
+      teamFields("Дата катания", date), teamFields("Уровень команды", level), next);
+  }
+  function chooseSize() {
+    const name = el("input", "");
+    name.maxLength = 48;
+    name.placeholder = "Катаемся вместе";
+    name.value = draft.title;
+    const count = el("select", "");
+    for (let size = 2; size <= 6; size++) count.append(new Option(String(size), String(size)));
+    count.value = String(draft.capacity);
+    const back = button("← Назад", "text-button picker-back", () => {
+      Object.assign(draft, {title: name.value.trim(), capacity: Number(count.value)});
+      chooseFilters();
+    });
+    const create = button("Создать комнату", "primary", async () => {
+      Object.assign(draft, {title: name.value.trim(), capacity: Number(count.value)});
+      create.disabled = true;
+      try { await teamOperation(null, null, draft, () => sheet.close()); }
+      finally { create.disabled = false; }
+    });
+    showSheet("Новая команда · 2/2", back, el("p", "sheet-caption", options.resort[draft.resort]),
+      teamFields("Название комнаты", name),
+      teamFields("Участников вместе с тобой", count), create);
+  }
+  chooseFilters();
+}
+
+function hasTeamChat(room) {
+  return Boolean(room?.joined && room.state !== "closed");
+}
+
+function showTeamInfo(open) {
+  if (open) teamChatScroll = window.scrollY;
+  teamInfoOpen = open;
+  drawTeams();
+  window.scrollTo(0, open ? 0 : teamChatScroll || 0);
+  if (!open) teamChatScroll = null;
+}
+
+function renderTeamDetail(area) {
+  const backLabel = teamOrigin === "messages" ? "К сообщениям" : "К командам";
+  const back = () => openTeamList();
+  if (!teamRoom) {
+    area.append(chatHeader({title: "Команда", backLabel, back}));
+    area.append(el("p", "sheet-caption", teamError || "Загружаем комнату…"));
+    if (teamError) area.append(button("Повторить", "choice", refreshTeams));
+    return;
+  }
+  const room = teamRoom;
+  if (teamInfoOpen || !hasTeamChat(room)) {
+    const header = hasTeamChat(room)
+      ? chatHeader({title: "О команде", backLabel: "К переписке", back: () => showTeamInfo(false)})
+      : chatHeader({title: "О команде", backLabel, back});
+    const info = el("section", "team-info");
+    info.dataset.team = room.id;
+    area.append(header, info);
+    updateTeamInfo(info, room);
+    return;
+  }
+  const subtitle = teamChatSubtitle(room);
+  area.append(chatHeader({title: room.title, subtitle, avatar: groupAvatar(), backLabel, back,
+    openLabel: "Открыть информацию о команде · " + room.title, open: () => showTeamInfo(true)}));
+  const chat = el("section", "team-chat");
+  chat.dataset.team = room.id;
+  const status = el("p", "sheet-caption team-chat-status");
+  status.hidden = true;
+  const log = el("div", "team-chat-log");
+  log.setAttribute("aria-label", "Сообщения команды");
+  const isCurrent = () => tab === "rooms" && teamRoomId === room.id;
+  const outbox = chatOutbox(`teams/${room.id}/message`);
+  chat.append(status, el("div", "team-tip-area"), log,
+    messageComposer("Сообщение команде", teamDraft, outbox, {
+      apply(data) {
+        if (!isCurrent() || teamWriting) return;
+        teamRoom = data.message
+          ? {...teamRoom, version: null,
+            readableThrough: teamRoom.readableThrough ?? teamRoom.messages.at(-1)?.id ?? 0,
+            messages: appendConfirmedMessage(teamRoom.messages, data.message)}
+          : data;
+        teamError = "";
+        teamRevision++;
+        teamReading = false;
+      },
+      redraw() {
+        if (isCurrent()) drawTeams();
+      },
+    }));
+  area.append(chat);
+  updateTeamChat(area, room);
+}
+
+function teamChatSubtitle(room) {
+  if (room.state === "open") {
+    const status = room.reserved_count ? "В резерве " + room.reserved_count : "Идёт набор";
+    return `${room.size} из ${room.capacity} · ${status}`;
+  }
+  const noun = teamMemberPlural.select(room.size);
+  return room.size + " " + ({one: "участник", few: "участника", many: "участников"}[noun] || "участника");
+}
+
+function updateTeamInfo(info, room) {
+  const reserved = room.reserved_places || [];
+  const signature = JSON.stringify([room.state, room.members, room.size, room.can_join, room.invited, room.can_invite,
+    room.reserved_count, room.reserved_for_you, reserved]);
+  if (info.dataset.signature === signature) return;
+  info.dataset.signature = signature;
+  const overview = el("div", "team-overview");
+  const summary = el("div", "team-overview-text");
+  summary.append(el("h2", "team-room-title", room.title),
+    el("p", "team-location", [teamDate(room.date), options.resort[room.resort], teamLevel(room.level)].join(" · ")),
+    el("span", "team-state", {open: "Идёт набор", chat: "Набор завершён", closed: "Команда закрыта"}[room.state]));
+  overview.append(groupAvatar(), summary);
+  const members = el("section", "team-roster");
+  const rosterHeading = el("div", "team-roster-heading");
+  rosterHeading.append(el("h3", "sheet-section-title", `Участники · ${room.size} из ${room.capacity}`));
+  if (room.can_invite) {
+    rosterHeading.append(button("Пригласить участников", "round-button team-invite-button",
+      () => showTeamInviteOptions(room), "plus"));
+  }
+  members.append(rosterHeading);
+  for (const member of room.members) {
+    const name = el("span", "", member.name);
+    const item = room.state === "closed" ? el("div", "team-member") : button("", "team-member", () => {
+      if (member.self) showRiderSheet(home.profile, true);
+      else void showTeamMember(room, member);
+    });
+    item.append(name);
+    const role = [member.host && "Создатель", member.self && "Ты"].filter(Boolean).join(" · ");
+    if (role) item.append(el("small", "", role));
+    if (room.state !== "closed") {
+      item.setAttribute("aria-label", "Анкета · " + member.name);
+      item.append(icon("chevronNext"));
+    }
+    members.append(item);
+  }
+  for (const place of reserved) {
+    const row = el("div", "team-member team-reserved");
+    row.append(el("span", "", place.name), el("small", "", "Забронировано"));
+    if (place.can_cancel) {
+      row.append(button("Снять бронь · " + place.name, "round-button team-release",
+        () => confirmReleaseTeamPlace(room, place), "pass"));
+    }
+    members.append(row);
+  }
+  if (!room.joined && room.reserved_count && !room.reserved_for_you) {
+    members.append(el("p", "sheet-caption team-reservation-caption", "Забронировано мест — " + room.reserved_count));
+  }
+  info.replaceChildren(overview, members);
+  if (room.state === "closed") return;
+  const actions = el("section", "team-room-actions");
+  if (room.host && room.state === "open") {
+    actions.append(el("h3", "sheet-section-title", "Управление командой"));
+    const start = button("Завершить набор", "choice", () => finishTeamRecruiting(room));
+    start.disabled = room.size < 2;
+    actions.append(start, button("Отменить комнату", "choice team-danger", () => confirmTeamExit(room, "cancel")));
+  } else if (room.joined) {
+    actions.append(el("h3", "sheet-section-title", "Участие в команде"),
+      button("Выйти из команды", "choice team-danger", () => confirmTeamExit(room, "leave")));
+  } else {
+    const join = button("Присоединиться", "primary", () => teamOperation(room.id, "join", {invite: teamInviteToken}));
+    join.disabled = !room.can_join;
+    if (room.reserved_for_you) actions.append(el("p", "sheet-caption team-reserved-for-you", "Для тебя забронировано место."));
+    actions.append(join);
+    if (!room.can_join) {
+      const reason = room.level && room.level !== home.profile.level
+        ? "Для этой команды выбран другой уровень." : room.free_seats === 0 && !room.reserved_for_you
+          ? "Оставшиеся места забронированы." : "На эту дату ты уже в команде.";
+      actions.append(el("p", "sheet-caption", reason));
+    }
+    if (room.invited) actions.append(button("Отклонить приглашение", "choice", () => declineTeamInvitation(room)));
+    else actions.append(el("p", "sheet-caption", "Вступи в команду, чтобы открыть чат."));
+  }
+  info.append(actions);
+}
+
+function showTeamInviteOptions(room) {
+  const friends = button("Выбрать из друзей", "sheet-action", () => showTeamInviteFriends(room));
+  const share = button("Поделиться ссылкой в Telegram", "sheet-action", async () => {
+    share.disabled = true;
+    try {
+      const {link, title} = await teamRequest(`teams/${room.id}/invite-link`, messageRequest({}));
+      if (share.isConnected) openTelegramShare(link, `Присоединяйся к команде «${title}» в Stoker!`);
+    } catch (error) {
+      toast(error.message || "Не удалось создать ссылку.");
+    } finally {
+      share.disabled = false;
+    }
+  });
+  showSheet("Пригласить в команду", friends, share);
+}
+
+function showTeamInviteFriends(room) {
+  const members = new Set([...room.members, ...(room.reserved_places || [])].map(member => member.public_id));
+  const eligible = (home.friends || []).filter(person => !members.has(person.public_id)
+    && (!room.level || room.level === person.level));
+  const back = button("← Назад", "text-button picker-back", () => showTeamInviteOptions(room));
+  const list = el("div", "friends-list");
+  for (const person of eligible) {
+    const row = button("", "friend-row", async () => {
+      row.disabled = true;
+      try {
+        const {sent} = await teamRequest(`teams/${room.id}/invite-friend`, messageRequest({target: person.public_id}));
+        const status = sent ? "Место забронировано" : "Приглашение уже отправлялось";
+        label.replaceChildren(el("strong", "", person.name), el("span", "", status));
+        row.setAttribute("aria-label", status + " · " + person.name);
+        if (teamRoomId === room.id) void refreshTeams();
+      } catch (error) {
+        row.disabled = false;
+        toast(error.message || "Не удалось отправить приглашение.");
+      }
+    });
+    const label = el("span", "meeting-text");
+    label.append(el("strong", "", person.name));
+    row.setAttribute("aria-label", "Пригласить · " + person.name);
+    row.append(portrait(person, true), label, icon("plus"));
+    list.append(row);
+  }
+  if (!eligible.length) list.append(el("p", "sheet-caption", "Среди друзей пока нет подходящих участников."));
+  showSheet("Пригласить друга", back, list);
+}
+
+function confirmReleaseTeamPlace(room, place) {
+  showSheet("Снять бронь?", el("p", "sheet-caption", "Место снова станет доступно, а приглашение будет отменено."),
+    button("Снять бронь", "sheet-action danger", () =>
+      teamOperation(room.id, "cancel-invite", {target: place.public_id}, () => sheet.close())));
+}
+
+function finishTeamRecruiting(room) {
+  if (!room.reserved_count) return teamOperation(room.id, "start");
+  showSheet("Завершить набор?", el("p", "sheet-caption", "Брони и приглашения, на которые ещё не ответили, будут отменены."),
+    button("Завершить набор", "primary", () =>
+      teamOperation(room.id, "start", {release_reservations: true}, () => sheet.close())));
+}
+
+async function declineTeamInvitation(room) {
+  try {
+    await teamRequest(`teams/${room.id}/decline-invite`, messageRequest({}));
+    home.team_invites = (home.team_invites || []).filter(invite => invite.id !== room.id);
+    messageNoticesRevision++;
+    openTeamList();
+  } catch (error) {
+    toast(error.message || "Не удалось отклонить приглашение.");
+  }
+}
+
+async function showTeamMember(room, member) {
+  const pending = el("p", "sheet-caption", "Загружаем анкету…");
+  showSheet("Профиль участника", pending);
+  try {
+    const person = await teamRequest(`teams/${room.id}/riders/${member.public_id}` + teamInviteQuery());
+    if (!pending.isConnected || !sheet.open || teamRoomId !== room.id) return;
+    showRiderSheet({...person, invite_token: teamInviteToken});
+  } catch (error) {
+    if (pending.isConnected && sheet.open) pending.textContent = error.message || "Не удалось открыть анкету.";
+  }
+}
+
+function confirmTeamExit(room, operation) {
+  const label = operation === "cancel" ? "Отменить комнату" : "Выйти из команды";
+  showSheet(label + "?", button(label, "sheet-action danger", () =>
+    teamOperation(room.id, operation, {}, () => sheet.close())));
+}
+
+function updateTeamChat(area, room) {
+  const chat = area.querySelector(".team-chat");
+  chat.classList.toggle("recruiting", room.state === "open");
+  const subtitle = area.querySelector(".conversation-subtitle");
+  const label = teamChatSubtitle(room);
+  if (subtitle.textContent !== label) subtitle.textContent = label;
+  const status = area.querySelector(".team-chat-status");
+  status.hidden = !teamError;
+  status.textContent = teamError;
+  const tip = area.querySelector(".team-tip-area");
+  if (room.travel_tip && !tip.childElementCount) {
+    const box = el("aside", "team-travel-tip");
+    const close = button("Скрыть подсказку", "round-button", () => teamOperation(room.id, "hide_tip"), "pass");
+    box.append(el("p", "", "Едете из одного района? Можно скинуться на такси или поехать вместе на машине."), close);
+    tip.append(box);
+  } else if (!room.travel_tip) tip.replaceChildren();
+
+  const log = area.querySelector(".team-chat-log");
+  renderChatMessages(log, room.messages, "Договоритесь, где и во сколько встретитесь.",
+    {openAtLatest: teamChatScroll === null, outbox: chatOutbox(`teams/${room.id}/message`)});
+  const through = room.readableThrough ?? room.messages.at(-1)?.id ?? 0;
+  const joinsThrough = room.last_join_id || 0;
+  if ((through > (room.read_through || 0) || joinsThrough > (room.join_read_through || 0)
+      || (room.state === "chat" && !room.seen_chat))
+      && !document.hidden && !teamReadAttempt) {
+    const attempt = {room: room.id};
+    teamReadAttempt = attempt;
+    void teamRequest(`teams/${room.id}/seen?compact=1`, messageRequest({through, joins_through: joinsThrough})).then(data => {
+      if (teamRoom?.id !== attempt.room) return;
+      messageNoticesRevision++;
+      teamRoom.read_through = Math.max(teamRoom.read_through || 0, data.read_through || 0);
+      teamRoom.join_read_through = Math.max(teamRoom.join_read_through || 0, data.join_read_through || 0);
+      teamRoom.seen_chat ||= data.seen_chat;
+      home.team_notices = (home.team_notices || []).filter(notice => notice.id !== room.id
+        || (notice.kind === "join" ? notice.event_id > teamRoom.join_read_through : !data.seen_chat));
+      const dialog = home.group_dialogs?.find(item => item.id === room.id);
+      if (dialog && dialog.last_message_id <= data.read_through) {
+        dialog.unread = false;
+        dialog.unread_count = 0;
+      }
+      updateMessageBadge();
+    }).catch(() => {}).finally(() => {
+      if (teamReadAttempt === attempt) teamReadAttempt = null;
+    });
+  }
+}
+;
+let directThread = null;
+
+function openDirectChat(person) {
+  if (previewMode || !settings.direct_chat) return toast("Личные чаты доступны в Mini App из Telegram.");
+  meetingSection = "matches";
+  if (tab !== "meetings") void openTab("meetings", undefined, "matches");
+  directThread = {person, draft: {text: ""}, data: null, reading: false, error: "",
+    profileOpen: false, scrollPosition: null};
+  renderHome({scroll: true});
+  void refreshDirectChat();
+}
+
+function renderDirectChat() {
+  const thread = directThread;
+  const person = home.matches.find(item => item.public_id === thread.person.public_id) || thread.person;
+  if (thread.profileOpen) {
+    const profile = el("section", "conversation-profile");
+    profile.append(portrait(person), details(person, profileMenuButton(person)), friendButton(person));
+    view.append(chatHeader({title: "Профиль собеседника", backLabel: "К переписке", back: () => {
+      thread.profileOpen = false;
+      renderHome();
+      window.scrollTo(0, thread.scrollPosition);
+      thread.scrollPosition = null;
+      void markDirectRead(thread);
+    }}), profile);
+    return;
+  }
+  view.append(chatHeader({title: person.name, subtitle: "Профиль райдера", avatar: portrait(person, true),
+    backLabel: "К сообщениям", back: () => openTab("meetings", undefined, "matches"),
+    openLabel: "Открыть профиль · " + person.name, open: () => {
+      thread.profileOpen = true;
+      thread.scrollPosition = window.scrollY;
+      renderHome({scroll: true});
+    }}));
+  const chat = el("section", "team-chat direct-thread");
+  const status = el("p", "sheet-caption direct-status");
+  const log = el("div", "team-chat-log");
+  log.setAttribute("aria-label", "Личные сообщения");
+  const outbox = chatOutbox(directRoute(thread, "/message"));
+  const isCurrent = () => directThread?.person.public_id === person.public_id;
+  const form = messageComposer("Сообщение", thread.draft, outbox, {
+    apply(data) {
+      if (!isCurrent()) return;
+      const previous = directThread.data;
+      directThread.data = data.message
+        ? {...previous, version: null,
+          readableThrough: previous?.readableThrough ?? previous?.messages.at(-1)?.id ?? 0,
+          messages: appendConfirmedMessage(previous?.messages || [], data.message)}
+        : {...data, read_through: Math.max(data.read_through, previous?.read_through || 0)};
+      directThread.error = "";
+      void markDirectRead(directThread);
+    },
+    redraw() {
+      if (isCurrent()) updateDirectChat();
+    },
+  });
+  chat.append(status, log, form);
+  view.append(chat);
+  updateDirectChat();
+}
+
+function directRoute(thread, suffix = "") {
+  return "dialogs/" + thread.person.public_id + suffix;
+}
+
+function directChatError(thread, error) {
+  if (directThread !== thread) return;
+  if (error.status === 404) {
+    home.matches = home.matches.filter(person => person.public_id !== thread.person.public_id);
+    toast(error.message);
+    void openTab("meetings", undefined, "matches");
+    return;
+  }
+  thread.error = error.message || "Не удалось обновить чат.";
+  updateDirectChat();
+}
+
+function updateDirectChat() {
+  const thread = directThread;
+  const chat = view.querySelector(".direct-thread");
+  if (!chat) return;
+  const status = chat.querySelector(".direct-status");
+  status.textContent = thread.error || (thread.data ? "" : "Загружаем чат…");
+  status.hidden = !status.textContent;
+  chat.querySelector("form").hidden = !thread.data;
+  if (!thread.data) return;
+  renderChatMessages(chat.querySelector(".team-chat-log"), thread.data.messages,
+    "Договоритесь, когда покатаетесь вместе.",
+    {openAtLatest: thread.scrollPosition === null, outbox: chatOutbox(directRoute(thread, "/message"))});
+  const summary = home.matches.find(person => person.public_id === thread.person.public_id);
+  const latest = thread.data.messages.at(-1);
+  if (summary && latest && (!summary.last_message_id || summary.last_message_id <= latest.id)) {
+    summary.last_message = latest.body;
+    summary.last_message_at = latest.sent_at;
+    summary.last_message_id = latest.id;
+  }
+}
+
+async function refreshDirectChat() {
+  const thread = directThread;
+  if (!thread || thread.reading || document.hidden) return;
+  thread.reading = true;
+  const previous = thread.data;
+  try {
+    const data = await teamRequest(versionedRoute(directRoute(thread), previous?.version));
+    if (directThread !== thread || thread.data !== previous) return;
+    if (data.unchanged) {
+      if (thread.error) {
+        thread.error = "";
+        updateDirectChat();
+      }
+      void markDirectRead(thread);
+      return;
+    }
+    data.read_through = Math.max(data.read_through, previous?.read_through || 0);
+    thread.data = data;
+    thread.error = "";
+    updateDirectChat();
+    void markDirectRead(thread);
+  } catch (error) {
+    if (thread.data === previous) directChatError(thread, error);
+  } finally {
+    thread.reading = false;
+  }
+}
+
+async function markDirectRead(thread) {
+  const through = thread.data?.readableThrough ?? thread.data?.messages.at(-1)?.id ?? 0;
+  if (thread.acknowledging || thread.profileOpen || document.hidden || !through || through <= thread.data.read_through) return;
+  thread.acknowledging = true;
+  try {
+    const result = await teamRequest(directRoute(thread, "/seen?compact=1"), messageRequest({through}));
+    if (directThread !== thread) return;
+    messageNoticesRevision++;
+    thread.data.read_through = Math.max(thread.data.read_through, result.read_through);
+    const summary = home.matches.find(person => person.public_id === thread.person.public_id);
+    if (summary?.last_message_id <= result.read_through) summary.unread = false;
+    updateMessageBadge();
+  } catch (error) {
+    if (error.status === 404) directChatError(thread, error);
+  } finally {
+    thread.acknowledging = false;
+  }
+}
+
+setInterval(() => {
+  if (tab === "meetings" && directThread && !document.hidden && !sheet.open) void refreshDirectChat();
+}, 2500);
+;
+let home;
+let tab = "dashboard";
+let meetingSection = "matches";
+let selectedHistory = null;
+let preview;
+let loading = false;
+let pendingSearch = false;
+let toastTimer;
+let lastRefresh = 0;
+let refreshController = null;
+let draggingCard = false;
+const mediaCache = new Map();
+const MEDIA_CACHE_LIMIT = 32;
+const REFRESH_INTERVAL = 20000;
+const lazyPortraits = new Map();
+const portraitObserver = typeof IntersectionObserver === "function" ? new IntersectionObserver(entries => {
+  for (const entry of entries) {
+    if (!entry.isIntersecting) continue;
+    portraitObserver.unobserve(entry.target);
+    lazyPortraits.get(entry.target)?.();
+    lazyPortraits.delete(entry.target);
+  }
+}, {rootMargin: "100px"}) : null;
+const view = $("view");
+const actions = $("actions");
+const sheet = $("sheet");
+
+const paths = {
+  pin: "M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
+  level: "M4 20v-4m5 4v-8m5 8V8m5 12V4",
+  ski: "M5 19 14 4q1-2 3-1M10 21l9-15q1-2 3-1M3 9l12 6M2 12l12 6",
+  snow: "M4 15 15 4a3.6 3.6 0 0 1 5 5L9 20a3.6 3.6 0 0 1-5-5M9 10l5 5m-2-8 5 5",
+  peak: "M2 20 10 5l5 9 3-5 5 11H2Zm5-9 3 2 3-2",
+  date: "M4 6q0-2 2-2h12q2 0 2 2v13q0 2-2 2H6q-2 0-2-2ZM8 2v5m8-5v5M4 10h16",
+  edit: "m4 15 12-12 5 5L9 20l-6 1zM14 5l5 5",
+  pass: "M5 5l14 14M5 19 19 5",
+  note: "M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2ZM3 6l9 7 9-7",
+  like: "M12 21C9 18 2 13.5 2 8a5.5 5.5 0 0 1 10-3 5.5 5.5 0 0 1 10 3c0 5.5-7 10-10 13Z",
+  pause: "M21 14A9 9 0 0 1 10 3a9 9 0 1 0 11 11Z",
+  arrow: "M5 19 19 5M6 5h13v13",
+  chevronBack: "m15 5-7 7 7 7",
+  chevronNext: "m9 6 6 6-6 6",
+  bell: "M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-8 12a2 2 0 0 0 4 0",
+  people: "M14 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-4m-3-12a4 4 0 0 1 0 8M12 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z",
+  share: "M12 15V3m-4 4 4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7",
+  check: "m5 12 4 4L19 6",
+  clock: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l3 2",
+  messageFailed: "M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v6m0 4h.01",
+  personPlus: "M14 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M12 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Zm7 1v8m-4-4h8",
+  more: "M5 12h.01M12 12h.01M19 12h.01",
+  plus: "M12 5v14M5 12h14",
+  send: "m3 11 18-7-7 18-3-8-8-3Zm8 3 10-10",
+};
+
+function icon(name) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(svg.namespaceURI, "path");
+  path.setAttribute("d", paths[name]);
+  svg.append(path);
+  return svg;
+}
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  node.className = className;
+  if (text) node.textContent = text;
+  return node;
+}
+
+function button(label, className, callback, symbol) {
+  const node = el("button", className, symbol ? "" : label);
+  node.type = "button";
+  if (symbol) {
+    node.append(icon(symbol));
+    node.setAttribute("aria-label", label);
+    node.title = label;
+  }
+  node.addEventListener("click", callback);
+  return node;
+}
+
+function toast(message) {
+  clearTimeout(toastTimer);
+  $("toast").textContent = message;
+  $("toast").hidden = false;
+  toastTimer = setTimeout(() => { $("toast").hidden = true; }, 3200);
+}
+
+async function requestAPI(route, params = {}, base) {
+  const url = apiUrl(route, base);
+  const response = await fetch(url, {
+    ...params, cache: "no-store", headers: apiHeaders(url, {Authorization: "tma " + initData, ...params.headers})
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok) {
+    const error = new Error(result?.error || "Не удалось обновить данные.");
+    error.status = result ? response.status : 502;
+    throw error;
+  }
+  if (!result) throw new Error("Сервер вернул неожиданный ответ.");
+  return result;
+}
+
+function isConnectionError(error) {
+  return error.status == null || error.status >= 500;
+}
+
+async function withDeadline(signal, ms, task) {
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  if (signal?.aborted) cancel();
+  signal?.addEventListener("abort", cancel, {once: true});
+  const timer = setTimeout(cancel, ms);
+  try {
+    return await task(controller.signal);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", cancel);
+  }
+}
+
+async function currentFallback(signal) {
+  if (!window.MINI_APP_API_MANIFEST) return fallbackApiBase;
+  const sources = [window.MINI_APP_API_MANIFEST, new URL("assets/connection.json", location.href)];
+  for (const source of sources) {
+    if (signal?.aborted) break;
+    try {
+      const url = new URL(source);
+      url.searchParams.set("_", Date.now());
+      const record = await withDeadline(signal, 3000, async s => {
+        const response = await fetch(url, {
+          signal: s, cache: "no-store", headers: {Accept: "application/vnd.github.raw+json"}
+        });
+        return response.ok ? response.json() : null;
+      });
+      if (/^https:\/\/[a-z0-9-]+\.app\.lhr\.life$/.test(record?.fallback)) {
+        fallbackApiBase = record.fallback;
+        break;
+      }
+    } catch { /* Try the published copy if GitHub API is unavailable. */ }
+  }
+  return fallbackApiBase;
+}
+
+const recentApiKey = "stoker:recent-api";
+
+async function connectAPI(route, signal, failedBase) {
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  if (signal?.aborted) cancel();
+  signal?.addEventListener("abort", cancel, {once: true});
+  const requests = new Map();
+  const connect = base => {
+    if (base === failedBase) return Promise.reject(new Error("Адрес API ещё недоступен."));
+    if (!requests.has(base)) requests.set(base, requestAPI(route, {signal: controller.signal}, base)
+      .then(data => ({base, data})));
+    return requests.get(base);
+  };
+  const attempts = [connect(primaryApiBase)];
+  if (fallbackApiBase) attempts.push(connect(fallbackApiBase));
+  if (window.MINI_APP_API_MANIFEST) {
+    try {
+      const recent = localStorage.getItem(recentApiKey);
+      if (/^https:\/\/[a-z0-9-]+\.app\.lhr\.life$/.test(recent)) attempts.push(connect(recent));
+    } catch { /* Storage is optional. */ }
+    attempts.push(currentFallback(controller.signal).then(base => {
+      if (!base) throw new Error("Резервный адрес API недоступен.");
+      return connect(base);
+    }));
+  }
+  try {
+    const {base, data} = await Promise.any(attempts);
+    activeApiBase = base;
+    if (window.MINI_APP_API_MANIFEST) {
+      try { localStorage.setItem(recentApiKey, base); } catch { /* Storage is optional. */ }
+    }
+    return data;
+  } catch (error) {
+    throw error.errors?.find(failure => failure.status === 401)
+      || error.errors?.find(failure => failure.status >= 500) || error.errors?.[0] || error;
+  } finally {
+    controller.abort();
+    signal?.removeEventListener("abort", cancel);
+  }
+}
+
+function connectHome(signal, startup = false) {
+  return connectAPI(startup ? "me?startup=1" : "me", signal);
+}
+
+function versionedRoute(route, version) {
+  return route + (route.includes("?") ? "&" : "?") + "version=" + encodeURIComponent(version || "");
+}
+
+async function readHome(signal) {
+  try {
+    return await withDeadline(signal, 5000, s => requestAPI("me", {signal: s}));
+  } catch (error) {
+    if (signal?.aborted || !isConnectionError(error)) throw error;
+    return connectHome(signal);
+  }
+}
+
+async function savePreview(profile, file) {
+  preview = await import("./preview.js");
+  preview.save(profile, file, settings.today);
+}
+
+function mediaKey(person, size = "full") {
+  return `${person.public_id}:${person.media_version || person.media}:${size}`;
+}
+
+function jpegPreview(encoded) {
+  return typeof encoded === "string" && encoded ? "data:image/jpeg;base64," + encoded : null;
+}
+
+function nativeVideo(person) {
+  return person.video_ticket && !needsNgrokHeader(apiUrl("video/" + person.video_ticket));
+}
+
+const OWN_PHOTO_CACHE = "kataem-own-photo-v1";
+
+function isOwnPhoto(person) {
+  return person.media === "photo" && person.public_id === home?.profile?.public_id
+    && person.media_version === home.profile.media_version;
+}
+
+function cachedOwnPhoto(person) {
+  if (!isOwnPhoto(person)) return null;
+  try {
+    const stored = JSON.parse(localStorage.getItem(OWN_PHOTO_CACHE));
+    if (stored?.key === mediaKey(person) && /^data:image\/jpeg;base64,/.test(stored.url)) return stored.url;
+  } catch { /* Storage is optional in Telegram WebViews. */ }
+  return null;
+}
+
+function rememberOwnPhoto(person, blob) {
+  if (!isOwnPhoto(person) || blob.size > 128 * 1024 || blob.type !== "image/jpeg") return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    if (!isOwnPhoto(person)) return;
+    try { localStorage.setItem(OWN_PHOTO_CACHE, JSON.stringify({key: mediaKey(person), url: reader.result})); }
+    catch { /* Private browsing or quota. */ }
+  };
+  reader.readAsDataURL(blob);
+}
+
+function discardAsset(key) {
+  const entry = mediaCache.get(key);
+  if (!entry) return;
+  mediaCache.delete(key);
+  entry.controller.abort();
+  if (entry.url) URL.revokeObjectURL(entry.url);
+}
+
+function pruneAssets(state) {
+  const allowed = new Set([state.profile, state.candidate, state.next_candidate, ...chatRequests(state),
+    ...(state.matches || []), ...(state.rejected || []), ...(state.friends || []),
+    ...(state.friend_requests || []), ...(state.possible_friends || []), ...(state.history || [])].filter(person => person?.media)
+    .flatMap(person => ["full", "thumb", "avatar"].map(size => mediaKey(person, size))));
+  for (const key of mediaCache.keys()) {
+    if (!allowed.has(key)) discardAsset(key);
+  }
+}
+
+async function loadAsset(person, size = "full") {
+  if (previewMode) return person.image;
+  if (size === "full" && person.media === "video" && nativeVideo(person)) {
+    return apiUrl("video/" + person.video_ticket).toString();
+  }
+  const inline = jpegPreview(size === "avatar" ? person.avatar : size === "thumb" ? person.preview : null);
+  if (inline) return inline;
+  const saved = cachedOwnPhoto(person);
+  if (saved) return saved;
+  const fullKey = mediaKey(person);
+  const key = size !== "full" && person.media === "photo" && mediaCache.get(fullKey)?.url
+    ? fullKey : mediaKey(person, size);
+  let entry = mediaCache.get(key);
+  if (entry) {
+    mediaCache.delete(key);
+    mediaCache.set(key, entry);
+    return entry.promise;
+  }
+  const controller = new AbortController();
+  entry = {controller, url: null, video: size === "full" && person.media === "video"};
+  const query = new URLSearchParams();
+  if (person.media_version) query.set("version", person.media_version);
+  if (person.invite_token) query.set("invite", person.invite_token);
+  if (size !== "full") query.set("size", size);
+  const route = "media/" + person.public_id + "?" + query;
+  const fetchBlob = async signal => {
+    const url = apiUrl(route);
+    const response = await fetch(url, {
+      headers: apiHeaders(url, {Authorization: "tma " + initData}), signal, cache: "no-store"
+    });
+    if (!response.ok) {
+      const error = new Error("Медиа недоступно");
+      error.status = response.status;
+      throw error;
+    }
+    return response.blob();
+  };
+  entry.promise = (async () => {
+    try {
+      const initialBase = activeApiBase;
+      let blob;
+      const mediaTimeout = entry.video ? 20000 : 12000;
+      try {
+        blob = await withDeadline(controller.signal, mediaTimeout, fetchBlob);
+      } catch (error) {
+        if (controller.signal.aborted || !isConnectionError(error)) throw error;
+        await withDeadline(controller.signal, 10000, connectHome);
+        if (initialBase === activeApiBase) throw error;
+        blob = await withDeadline(controller.signal, mediaTimeout, fetchBlob);
+      }
+      if (controller.signal.aborted) return null;
+      if (size === "full") rememberOwnPhoto(person, blob);
+      entry.url = URL.createObjectURL(blob);
+      return entry.url;
+    } catch (error) {
+      if (mediaCache.get(key) === entry) discardAsset(key);
+      throw error;
+    }
+  })();
+  mediaCache.set(key, entry);
+  while (mediaCache.size > MEDIA_CACHE_LIMIT) discardAsset(mediaCache.keys().next().value);
+  const videos = [...mediaCache.entries()].filter(([, value]) => value.video);
+  while (videos.length > 2) discardAsset(videos.shift()[0]);
+  return entry.promise;
+}
+
+function warmPhotos() {
+  const next = home?.next_candidate;
+  if (previewMode || tab !== "search" || loading || !next?.media || next.preview) return;
+  loadAsset(next, "thumb").catch(() => {});
+}
+
+function portrait(person, small = false, previewOnly = false) {
+  const frame = small ? el("span", "avatar") : el("div", "portrait");
+  if (small) frame.textContent = person.name[0];
+  if (!person.media) {
+    if (small) frame.textContent = person.name[0];
+    else frame.classList.add("scenery");
+    return frame;
+  }
+  const video = person.media === "video" && !small && !previewOnly;
+  const asset = el(video ? "video" : "img", "");
+  if (video) {
+    asset.controls = true;
+    asset.playsInline = true;
+    asset.muted = false;
+    asset.preload = "metadata";
+    const poster = jpegPreview(person.preview);
+    if (nativeVideo(person)) {
+      asset.crossOrigin = "anonymous";
+      asset.poster = poster || apiUrl("video/" + person.video_ticket + "/poster").toString();
+    } else if (poster) {
+      asset.poster = poster;
+    }
+    if (asset.poster) frame.prepend(asset);
+  } else {
+    asset.alt = person.name;
+    asset.draggable = false;
+    if (!small && !previewOnly) {
+      asset.setAttribute("role", "button");
+      asset.setAttribute("aria-label", "Открыть фото " + person.name);
+      asset.tabIndex = 0;
+      asset.onclick = () => showPhoto(person, asset.src);
+      asset.onkeydown = event => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          showPhoto(person, asset.src);
+        }
+      };
+    }
+  }
+  const fallback = () => {
+    if (!frame.isConnected) return;
+    if (small) frame.textContent = person.name[0];
+    else frame.classList.add("scenery");
+    asset.remove();
+  };
+  let retrying = false;
+  let retried = false;
+  const retryVideo = async () => {
+    if (retrying || !frame.isConnected) return;
+    retrying = true;
+    frame.querySelector(".video-retry")?.remove();
+    try {
+      const state = await withDeadline(null, 15000, connectHome);
+      const renewed = [state.profile, state.candidate, ...chatRequests(state), ...(state.matches || []),
+        ...(state.rejected || []), ...(state.friends || []), ...(state.friend_requests || []),
+        ...(state.possible_friends || []), ...(state.history || [])]
+        .find(item => item?.public_id === person.public_id && item.media_version === person.media_version);
+      if (!renewed?.video_ticket || !frame.isConnected) throw new Error("Видео недоступно");
+      discardAsset(mediaKey(person));
+      const url = await loadAsset(renewed);
+      if (!frame.isConnected || !url) return;
+      if (nativeVideo(renewed)) asset.crossOrigin = "anonymous";
+      else asset.removeAttribute("crossorigin");
+      const poster = jpegPreview(renewed.preview);
+      if (poster) asset.poster = poster;
+      else if (nativeVideo(renewed)) asset.poster = apiUrl("video/" + renewed.video_ticket + "/poster").toString();
+      asset.src = url;
+      frame.prepend(asset);
+      asset.load();
+    } catch {
+      if (frame.isConnected) frame.append(button("Повторить видео", "choice video-retry", retryVideo));
+    } finally { retrying = false; }
+  };
+  asset.onerror = () => {
+    if (!video || !person.video_ticket) return fallback();
+    if (!frame.isConnected || retrying) return;
+    if (!retried) {
+      retried = true;
+      void retryVideo();
+    } else if (!frame.querySelector(".video-retry")) {
+      frame.append(button("Повторить видео", "choice video-retry", retryVideo));
+    }
+  };
+  const display = url => {
+    if (!url || !frame.isConnected) return;
+    asset.src = url;
+    if (small) frame.replaceChildren(asset);
+    else frame.prepend(asset);
+  };
+  const initial = !video && (jpegPreview(small ? person.avatar : person.preview)
+    || mediaCache.get(mediaKey(person, small ? "avatar" : "thumb"))?.url);
+  if (initial) {
+    asset.src = initial;
+    if (small) frame.replaceChildren(asset);
+    else frame.prepend(asset);
+  }
+  const load = async () => {
+    try {
+      if (initial && (small || previewOnly)) return;
+      display(await loadAsset(person, small ? "avatar" : previewOnly ? "thumb" : "full"));
+    } catch {
+      if (video && person.video_ticket) asset.onerror();
+      else if (!asset.isConnected) fallback();
+    }
+  };
+  if (small && portraitObserver) {
+    lazyPortraits.set(frame, load);
+    portraitObserver.observe(frame);
+  } else load();
+  return frame;
+}
+
+function showSheet(title, ...children) {
+  $("sheet-title").textContent = title;
+  $("sheet-body").replaceChildren(...children);
+  if (!sheet.open) sheet.showModal();
+  sheet.scrollTop = 0;
+}
+
+function showNote(person) {
+  const field = el("textarea", "note-input");
+  field.maxLength = 250;
+  field.placeholder = "Предложи время и место встречи";
+  field.rows = 4;
+  const error = el("p", "error");
+  const send = button("Отправить отклик", "primary", () => {
+    const note = field.value.trim();
+    if (hasContact(note)) {
+      error.textContent = "Контактами можно обменяться после взаимного отклика.";
+      return;
+    }
+    if (note) act("like", person, { note });
+  });
+  send.disabled = true;
+  field.oninput = () => { send.disabled = !field.value.trim(); error.textContent = ""; };
+  showSheet("Отклик с сообщением", field, error, send);
+  field.focus();
+}
+
+function safetyMenu(person) {
+  const reasons = {spam: "Спам", fake: "Поддельная анкета", bad: "Неприемлемое поведение", other: "Другое"};
+  const report = button("Пожаловаться", "sheet-action", () => {
+    showSheet("Причина жалобы", ...Object.entries(reasons).map(([reason, title]) =>
+      button(title, "sheet-action", () => act("report", person, {reason}))));
+  });
+  const block = button("Заблокировать", "sheet-action danger", () =>
+    showSheet("Заблокировать пользователя?", button("Заблокировать", "primary", () => act("block", person))));
+  const choices = [report, block];
+  if (isFriend(person)) choices.unshift(removeFriendAction(person));
+  if (home.possible_friends?.some(rider => rider.public_id === person.public_id)) {
+    choices.unshift(button("Убрать из возможных друзей", "sheet-action friend-remove", () => act("dismiss_teammate", person)));
+  }
+  showSheet(person.name, ...choices);
+}
+
+function profileMenuButton(person) {
+  if (!home.profile_safety) return isFriend(person) ? friendMenuButton(person) : null;
+  return button("Действия с анкетой", "round-button friend-menu", () => safetyMenu(person), "more");
+}
+
+function details(person, menu = null) {
+  const info = el("div", "rider-info");
+  const title = el("div", "name-row");
+  title.append(el("h2", "rider-name", person.name + ", " + person.age));
+  if (tab === "profile") {
+    title.append(button("Редактировать профиль", "round-button", editOwn, "edit"));
+  } else if (menu) title.append(menu);
+  const chips = el("div", "chips");
+  const until = person.season ? "До конца сезона" : "До " + formatDate(person.until);
+  const items = [
+    ["pin", options.resort[person.resort]],
+    [person.sport === "snow" ? "snow" : "ski", {ski: "Лыжи", snow: "Сноуборд", both: "Лыжи и сноуборд"}[person.sport]],
+    ["level", options.level[person.level] + " уровень"],
+    ["peak", options.style[person.style]], ["date", until]
+  ];
+  for (const [symbol, label] of items) {
+    const chip = el("span", "chip", label);
+    chip.prepend(icon(symbol));
+    chips.append(chip);
+  }
+  info.append(title, chips);
+  if (person.bio) info.append(el("blockquote", "description", person.bio));
+  if (person.note) info.append(el("p", "incoming-note", "«" + person.note + "»"));
+  return info;
+}
+
+function renderCard(person) {
+  const picture = portrait(person, false, tab === "search" && pendingSearch);
+  if (tab === "search") {
+    let menu = null;
+    if (!pendingSearch) {
+      const more = button("•••", "more", () => safetyMenu(person));
+      more.setAttribute("aria-label", "Жалоба или блокировка");
+      if (person.media === "video") menu = more;
+      else picture.append(more);
+    }
+    const card = el("article", "search-card");
+    card.append(picture, details(person, menu));
+    enableCardSwipe(card, person);
+    view.append(card);
+  } else {
+    view.append(picture, details(person));
+  }
+  if (tab === "profile") {
+    const {paused, until} = person;
+    const expired = until < home.today;
+    if (paused || expired) view.append(el("p", "profile-status", expired ? "Период катания закончился" : "Анкета на паузе"));
+    actions.append(button(expired ? "Обновить даты" : paused ? "Возобновить поиск" : "Найти компанию", "primary",
+      () => expired ? editOwn() : paused ? act("resume") : openTab("search")));
+    if (!paused && !expired) actions.append(pauseButton());
+  } else if (tab === "search") {
+    actions.append(
+      button("Пропустить", "reaction", () => act("pass", person), "pass"),
+      button("Отклик с сообщением", "reaction", () => showNote(person), "note"),
+      button("Хочу кататься вместе", "reaction positive", () => act("like", person), "like")
+    );
+  }
+}
+
+function pauseButton() {
+  let timer;
+  let held = false;
+  let start;
+  const control = button("Приостановить поиск", "reaction sleep", () => {
+    if (held) { held = false; return; }
+    act("pause");
+  }, "pause");
+  const clear = () => { clearTimeout(timer); timer = null; };
+  control.addEventListener("pointerdown", event => {
+    if (event.button !== 0) return;
+    held = false;
+    start = {x: event.clientX, y: event.clientY};
+    timer = setTimeout(() => {
+      held = true;
+      document.querySelector(".pause-hint")?.remove();
+      const hint = el("p", "pause-hint", "Скрывает твою анкету из поиска до возобновления.");
+      hint.setAttribute("role", "tooltip");
+      document.querySelector(".dock").append(hint);
+      setTimeout(() => hint.remove(), 3000);
+    }, 500);
+  });
+  control.addEventListener("pointermove", event => {
+    if (timer && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 10) clear();
+  });
+  for (const name of ["pointerup", "pointercancel", "pointerleave"]) control.addEventListener(name, clear);
+  control.addEventListener("contextmenu", event => event.preventDefault());
+  return control;
+}
+
+function enableCardSwipe(card, person) {
+  const mark = el("span", "swipe-mark");
+  mark.hidden = true;
+  card.append(mark);
+  let gesture;
+  let suppressClick = false;
+  const reset = () => {
+    card.classList.remove("is-dragging");
+    card.style.transition = "transform 180ms ease-out";
+    card.style.transform = "";
+    mark.hidden = true;
+    draggingCard = false;
+  };
+  card.addEventListener("pointerdown", event => {
+    if (loading || !event.isPrimary || event.button !== 0
+      || event.target.closest("button, a, video, input, textarea")) return;
+    suppressClick = false;
+    gesture = {id: event.pointerId, x: event.clientX, y: event.clientY, started: performance.now(), dx: 0};
+    card.style.transition = "";
+  });
+  card.addEventListener("pointermove", event => {
+    if (!gesture || event.pointerId !== gesture.id) return;
+    const dx = event.clientX - gesture.x;
+    const dy = event.clientY - gesture.y;
+    if (!draggingCard) {
+      if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { gesture = null; return; }
+      if (Math.abs(dx) < 12 || Math.abs(dx) <= Math.abs(dy)) return;
+      stopRefresh();
+      draggingCard = true;
+      suppressClick = true;
+      card.setPointerCapture(event.pointerId);
+      card.classList.add("is-dragging");
+    }
+    gesture.dx = dx;
+    card.style.transform = `translateX(${dx}px) rotate(${Math.max(-18, Math.min(18, dx / 15))}deg)`;
+    mark.textContent = dx >= 0 ? "❤️ Отклик" : "Пропустить";
+    mark.dataset.direction = dx >= 0 ? "right" : "left";
+    mark.hidden = Math.abs(dx) < 24;
+  });
+  const finish = event => {
+    if (!gesture || event.pointerId !== gesture.id) return;
+    const {dx, started} = gesture;
+    gesture = null;
+    const elapsed = Math.max(1, performance.now() - started);
+    const swipe = event.type === "pointerup" && draggingCard
+      && (Math.abs(dx) >= 92 || (Math.abs(dx) >= 55 && Math.abs(dx) / elapsed > .45));
+    draggingCard = false;
+    if (swipe) void act(dx > 0 ? "like" : "pass", person);
+    else reset();
+    if (suppressClick) setTimeout(() => { suppressClick = false; }, 350);
+  };
+  card.addEventListener("pointerup", finish);
+  card.addEventListener("pointercancel", finish);
+  card.addEventListener("lostpointercapture", event => {
+    if (event.target === card) finish(event);
+  });
+  card.addEventListener("click", event => {
+    if (suppressClick) { event.preventDefault(); event.stopPropagation(); }
+  }, true);
+}
+
+function animateCardExit(action) {
+  if (tab !== "search" || !["like", "pass"].includes(action)) return null;
+  const card = view.querySelector(".search-card");
+  if (!card?.animate || matchMedia("(prefers-reduced-motion: reduce)").matches) return null;
+  const direction = action === "like" ? 1 : -1;
+  return card.animate([
+    {transform: getComputedStyle(card).transform, opacity: 1},
+    {transform: `translateX(${direction * innerWidth * 1.15}px) rotate(${direction * 20}deg)`, opacity: 0}
+  ], {duration: 230, easing: "ease-in", fill: "forwards"});
+}
+
+function empty(title, caption, label, callback) {
+  const panel = el("div", "empty");
+  panel.append(icon("peak"), el("h2", "", title), el("p", "", caption), button(label, "choice", callback));
+  view.append(panel);
+}
+
+function standby() {
+  if (home.profile.until < home.today) {
+    empty("Поездка закончилась", "Обнови даты катания, чтобы вернуться в поиск.", "Обновить даты", editOwn);
+  } else if (home.profile.paused) {
+    empty("Поиск на паузе", "Твоя анкета скрыта из поиска.", "Возобновить поиск", () => act("resume"));
+  } else return false;
+  return true;
+}
+
+function renderReactionHistory() {
+  const statuses = {matched: "Взаимный отклик", sent: "Ожидает ответа", skipped: "Пропущен",
+    closed: "Отклик закрыт", declined_incoming: "Входящий отклик отклонён"};
+  const legacyActions = {matched: "reset_match", sent: "reset_sent", skipped: "reset_rejected"};
+  const history = home.history || [
+    ...home.sent.map(person => ({...person, reaction_status: "sent"})),
+    ...home.rejected.map(person => ({...person, reaction_status: "skipped"})),
+    ...home.matches.map(person => ({...person, reaction_status: "matched"}))
+  ];
+  const current = history.find(person => person.public_id === selectedHistory);
+  if (current) {
+    view.append(button("← К истории", "choice rejected-back", () => {
+      selectedHistory = null;
+      renderHome();
+    }), portrait(current), details(current, profileMenuButton(current)));
+    if (current.search_blocker) view.append(el("p", "profile-status", current.search_blocker));
+    return;
+  }
+  if (!history.length) {
+    return empty("История пока пуста", "Здесь появятся пропущенные анкеты, отправленные и взаимные отклики.",
+      "Найти компанию", () => openTab("search"));
+  }
+  for (const person of history) {
+    const row = el("div", "meeting-row history-row has-remove");
+    const open = person.age ? button("", "meeting-link rejected-open", () => {
+      selectedHistory = person.public_id;
+      renderHome({scroll: true});
+    }) : el("div", "meeting-link");
+    const text = el("div", "meeting-text");
+    text.append(el("strong", "", person.name), el("span", "", statuses[person.reaction_status]));
+    if (person.search_blocker) text.append(el("small", "", person.search_blocker));
+    open.append(portrait(person, true), text);
+    if (person.age) {
+      open.setAttribute("aria-label", "Посмотреть анкету " + person.name);
+      open.append(icon("arrow"));
+    }
+    row.append(open, button("Сбросить реакцию для " + person.name, "admin-remove",
+      () => act(home.history ? "reset_history" : legacyActions[person.reaction_status], person), "pass"));
+    view.append(row);
+  }
+}
+
+function renderMeetings() {
+  if (directThread) return renderDirectChat();
+  if (!home.admin && meetingSection === "history") meetingSection = "matches";
+  const filters = el("div", "filters message-filters");
+  const sections = {matches: "Личные", groups: "Группы"};
+  if (home.admin) sections.history = "История";
+  const unread = {
+    matches: chatRequests(home).length || home.matches.some(person => person.unread),
+    groups: home.group_dialogs?.some(room => room.unread) || home.team_notices?.length || home.team_invites?.length,
+  };
+  for (const [key, title] of Object.entries(sections)) {
+    const filter = button(title, "choice", () => {
+      meetingSection = key;
+      selectedHistory = null;
+      renderHome({scroll: true});
+    });
+    filter.setAttribute("aria-pressed", String(key === meetingSection));
+    if (unread[key]) filter.append(el("span", "dot"));
+    filters.append(filter);
+  }
+  view.append(filters);
+  if (meetingSection === "history") return renderReactionHistory();
+  if (meetingSection === "groups") return renderGroupDialogs();
+  const requests = chatRequests(home);
+  if (requests.length) renderChatRequests(requests);
+  if (!home.matches.length && !requests.length) {
+    return empty("Пока нет личных чатов", "Диалог появится, когда запрос на общение примут.",
+      "Найти компанию", () => openTab("search"));
+  }
+  for (const person of home.matches) {
+    const row = el("div", "meeting-row has-remove");
+    const content = button("", "meeting-link", () => openDirectChat(person));
+    const text = el("div", "meeting-text");
+    text.append(el("strong", "", person.name), el("span", "", person.last_message || "Можно написать"));
+    content.append(portrait(person, true), text, person.unread ? el("span", "dot") : icon("arrow"));
+    content.setAttribute("aria-label", "Личный чат · " + person.name + (person.unread ? " · есть новые сообщения" : ""));
+    row.append(content, friendButton(person, true));
+    if (home.admin) row.append(button("Сбросить совпадение с " + person.name,
+      "admin-remove", () => act("reset_match", person), "pass"));
+    view.append(row);
+  }
+}
+
+function chatRequests(state) {
+  return state.incoming_requests || (state.incoming ? [state.incoming] : []);
+}
+
+function renderChatRequests(requests) {
+  const section = el("section", "chat-requests");
+  section.append(el("h2", "sheet-section-title", "Запросы на общение"));
+  for (const person of requests) {
+    const row = button("", "meeting-link chat-request", () => showChatRequest(person));
+    const text = el("span", "meeting-text");
+    text.append(el("strong", "", person.name), el("span", "", person.note || "Хочет покататься вместе"));
+    row.setAttribute("aria-label", "Запрос на общение · " + person.name);
+    row.append(portrait(person, true), text, icon("arrow"));
+    section.append(row);
+  }
+  view.append(section);
+}
+
+function showChatRequest(person) {
+  const decisions = el("div", "chat-request-actions");
+  decisions.append(
+    button("Отклонить", "choice chat-decision", () => act("decline", person)),
+    button("Принять", "primary chat-decision", () => act("accept", person))
+  );
+  showSheet("Запрос на общение", decisions, portrait(person), details(person, profileMenuButton(person)));
+}
+
+function renderGroupDialogs() {
+  const invites = home.team_invites || [];
+  if (invites.length) {
+    const section = el("section", "chat-requests");
+    section.append(el("h2", "sheet-section-title", "Приглашения в команды"));
+    for (const invite of invites) {
+      const row = button("", "meeting-link chat-request", () => openTeam(invite.id, "messages"));
+      const text = el("span", "meeting-text");
+      text.append(el("strong", "", invite.title), el("span", "", "Приглашение от " + invite.sender));
+      row.setAttribute("aria-label", "Приглашение в команду · " + invite.title);
+      row.append(groupAvatar(), text, icon("chevronNext"));
+      section.append(row);
+    }
+    view.append(section);
+  }
+  const groups = [...(home.group_dialogs || [])].sort((a, b) => {
+    const activity = room => room.last_message_at || room.date;
+    return Number(a.state === "closed") - Number(b.state === "closed")
+      || activity(b).localeCompare(activity(a));
+  });
+  if (!groups.length && !invites.length) {
+    return empty("Пока нет групп", "Чат появится здесь, когда ты создашь команду или вступишь в неё.",
+      "Найти команду", () => openTab("rooms"));
+  }
+  const notices = new Set(home.team_notices?.map(room => room.id));
+  for (const room of groups) {
+    const unread = room.unread || notices.has(room.id);
+    const row = button("", "meeting-link group-dialog", () => openTeam(room.id, "messages"));
+    const text = el("div", "meeting-text");
+    const status = room.state === "closed" ? "Закрыта" : room.state === "open" ? "Идёт набор" : "Команда собрана";
+    text.append(el("strong", "", room.title),
+      el("span", "", room.last_message || [teamDate(room.date), options.resort[room.resort], status].join(" · ")));
+    row.append(groupAvatar(), text, unread ? el("span", "dot") : icon("arrow"));
+    row.setAttribute("aria-label", "Групповой чат · " + room.title + (unread ? " · есть новые сообщения" : ""));
+    view.append(row);
+  }
+}
+
+function updateMessageBadge() {
+  document.querySelector(".new-response").hidden = !(chatRequests(home).length || home.team_notices?.length
+    || home.team_invites?.length
+    || home.matches.some(person => person.unread) || home.group_dialogs?.some(room => room.unread));
+}
+
+function updateActionControls() {
+  $("home").toggleAttribute("data-action-pending", loading);
+  for (const control of document.querySelectorAll(
+    "#actions button, .admin-remove, .name-row .round-button, .friend-toggle, .friend-menu, .friend-remove, .resort-save, .friend-decision, .chat-decision"
+  )) {
+    control.disabled = loading || control.hasAttribute("data-friend-waiting");
+  }
+}
+
+function renderHome({scroll = false} = {}) {
+  portraitObserver?.disconnect();
+  lazyPortraits.clear();
+  view.replaceChildren();
+  syncChatViewport();
+  actions.replaceChildren();
+  document.querySelector(".pause-hint")?.remove();
+  draggingCard = false;
+  actions.classList.toggle("search-actions", tab === "search");
+  const roomsFromMessages = tab === "rooms" && teamOrigin === "messages";
+  const activeTab = roomsFromMessages ? "meetings" : ["rooms", "profile"].includes(tab) ? "dashboard" : tab;
+  document.querySelectorAll("[data-tab]").forEach(node => {
+    node.setAttribute("aria-current", node.dataset.tab === activeTab ? "page" : "false");
+  });
+  updateMessageBadge();
+  if (tab === "dashboard") renderDashboard();
+  else if (!directThread && !(tab === "rooms" && teamRoomId)) view.append(el("h1", "meetings-title", {profile: "Мой профиль", search: "Поиск", meetings: "Сообщения",
+    rooms: roomsFromMessages ? "Сообщения" : "Поиск команд"}[tab]));
+  if (tab === "rooms") renderRooms();
+  if (tab === "profile") renderCard(home.profile);
+  if (tab === "meetings") renderMeetings();
+  if (tab === "search" && !standby()) {
+    if (home.candidate) renderCard(home.candidate);
+    else if (pendingSearch) view.append(el("p", "profile-status", "Обновляем поиск…"));
+    else empty("Ты всех посмотрел", "Пока больше нет подходящих анкет.", "Обновить", () => openTab("search"));
+  }
+  actions.hidden = !actions.childElementCount;
+  $("home").classList.toggle("with-actions", !actions.hidden);
+  updateActionControls();
+  if (scroll) window.scrollTo(0, 0);
+  warmPhotos();
+}
+
+function updateHome(data) {
+  if (data.settings) applySettings(data.settings);
+  if (directThread && !data.matches?.some(person => person.public_id === directThread.person.public_id)) {
+    directThread = null;
+  }
+  home = data;
+  lastRefresh = Date.now();
+  pruneAssets(data);
+  if (!previewMode) {
+    try {
+      const stored = JSON.parse(localStorage.getItem(OWN_PHOTO_CACHE));
+      if (stored && (!data.profile || data.profile.media !== "photo" || stored.key !== mediaKey(data.profile))) {
+        localStorage.removeItem(OWN_PHOTO_CACHE);
+      }
+    } catch { /* Storage is optional. */ }
+  }
+}
+
+function stopRefresh() {
+  refreshController?.abort();
+  refreshController = null;
+}
+
+async function refreshHome(force = false, quiet = false, {allowSheet = false} = {}) {
+  if (previewMode || loading || editing || submitting || draggingCard || photoViewer.open || refreshController || (!force && Date.now() - lastRefresh < REFRESH_INTERVAL)) return;
+  const controller = new AbortController();
+  refreshController = controller;
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  try {
+    const data = await readHome(controller.signal);
+    if (controller.signal.aborted || $("home").hidden || (sheet.open && !allowSheet) || photoViewer.open || draggingCard) return;
+    const changed = JSON.stringify(data) !== JSON.stringify(home);
+    updateHome(data);
+    if (!home.registered) swapScreen("welcome");
+    else if (changed && tab !== "rooms" && !directThread) renderHome();
+    else updateMessageBadge();
+  } catch (error) {
+    if (!controller.signal.aborted && force && !quiet) toast(error.message || "Не удалось обновить приложение.");
+  } finally {
+    clearTimeout(timeout);
+    if (refreshController === controller) refreshController = null;
+  }
+}
+
+async function openTab(destination, data, section) {
+  const sameTab = tab === destination && !$("home").hidden;
+  if (previewMode) updateHome(preview.state(settings.today));
+  else if (data) {
+    stopRefresh();
+    updateHome(data);
+  }
+  if (!home?.registered) return swapScreen("welcome");
+  step = 0;
+  directThread = null;
+  if (tab === "rooms" && destination !== "rooms") clearTeamSelection();
+  telegram?.BackButton?.hide();
+  if (destination === "meetings" && (section || tab !== "meetings")) {
+    meetingSection = section || "matches";
+    selectedHistory = null;
+  }
+  tab = destination;
+  if ($("home").hidden) swapScreen("home");
+  renderHome({scroll: !sameTab});
+  if (!data) {
+    if (destination === "meetings") void refreshMessageNotices();
+    void refreshHome(sameTab && destination !== "meetings");
+  }
+}
+
+async function act(action, person, extra = {}) {
+  if (loading) return;
+  stopRefresh();
+  const payload = {action, target: person?.public_id, ...extra};
+  if (person?.invite_token) payload.invite = person.invite_token;
+  const previous = home;
+  const from = tab;
+  const advance = !previewMode && from === "search" && ["like", "pass"].includes(action);
+  const list = {reset_match: "matches", reset_rejected: "rejected", reset_sent: "sent", reset_history: "history"}[action];
+  loading = true;
+  updateActionControls();
+  const animation = animateCardExit(action);
+  const result = (async () => {
+    if (previewMode) {
+      preview.act(payload);
+      return preview.state(settings.today);
+    }
+    return withDeadline(null, 9000, signal => requestAPI("action", {
+      signal, method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)
+    }));
+  })().then(data => ({data}), error => ({error}));
+  try {
+    if (animation) await animation.finished.catch(() => {});
+    sheet.close();
+    if (advance) {
+      pendingSearch = true;
+      home = {...previous, candidate: previous.next_candidate || null, next_candidate: null};
+      renderHome();
+    } else if (list) {
+      home = {...previous, [list]: previous[list].filter(item => item.public_id !== person.public_id)};
+      renderHome();
+    }
+    const {data, error} = await result;
+    if (error) throw error;
+    loading = false;
+    pendingSearch = false;
+    updateHome(data);
+    if (tab === from && action === "resume") tab = "search";
+    if (tab === from && action === "accept") meetingSection = "matches";
+    renderHome();
+    const match = action === "accept" && home.matches.find(item => item.public_id === person?.public_id);
+    if (match) {
+      if (!previewMode) openDirectChat(match);
+      else toast("Запрос принят");
+    } else {
+      const requestMessage = {sent: "Запрос отправлен", incoming: "У тебя уже есть входящий запрос",
+        accepted: "Вы уже в друзьях"}[data.friend_result] || "Запрос отправлен";
+      const messages = {like: "Запрос на общение отправлен", decline: "Запрос отклонён",
+        block: "Пользователь заблокирован", report: "Жалоба принята",
+        reset_match: "Совпадение сброшено", reset_rejected: "Отклонение отменено", reset_sent: "Отклик сброшен",
+        reset_history: person?.search_blocker ? "Реакция сброшена. " + person.search_blocker : "Анкета снова доступна в поиске",
+        resort: "Курорт обновлён", request_friend: requestMessage, accept_friend: "Вы теперь в друзьях",
+        decline_friend: "Запрос отклонён", remove_friend: "Райдер убран из друзей",
+        dismiss_teammate: "Райдер скрыт из возможных друзей"};
+      if (messages[action]) toast(messages[action]);
+    }
+  } catch (error) {
+    animation?.cancel();
+    home = previous;
+    loading = false;
+    pendingSearch = false;
+    renderHome();
+    sheet.close();
+    toast(isConnectionError(error) ? "Сервер отвечает долго. Проверяем состояние." : error.message);
+    if (error.status === 409 || isConnectionError(error)) {
+      void refreshHome(true, true);
+    }
+  } finally {
+    loading = false;
+    pendingSearch = false;
+    updateActionControls();
+  }
+}
+
+async function editOwn() {
+  if (loading) return;
+  stopRefresh();
+  editing = true;
+  removeSavedMedia = false;
+  clearMedia();
+  const person = home.profile;
+  for (const key of ["name", "age", "bio", "sport", "level", "style"]) {
+    form.elements[key].value = person[key];
+  }
+  renderResortField(person.resort);
+  seasonSelected = Boolean(person.season && person.until >= home.today);
+  $("until").value = seasonSelected ? "" : person.until;
+  syncDateChoices();
+  updateFieldErrors();
+  showStep(person.until < home.today ? 2 : 1);
+  if (!person.media) return;
+  const isImage = person.media === "photo";
+  $("media-preview").hidden = false;
+  $("choose-media").hidden = true;
+  $("image-preview").hidden = !isImage;
+  $("video-preview").hidden = isImage;
+  try {
+    const url = await loadAsset(person);
+    if (!url || !editing || media || removeSavedMedia) {
+      return;
+    }
+    const player = $(isImage ? "image-preview" : "video-preview");
+    if (!isImage) {
+      player.preload = "metadata";
+      if (nativeVideo(person)) {
+        player.crossOrigin = "anonymous";
+        player.poster = jpegPreview(person.preview) || apiUrl("video/" + person.video_ticket + "/poster").toString();
+      } else if (person.preview) player.poster = jpegPreview(person.preview);
+    }
+    player.src = url;
+  } catch {
+    setError("media-error", "Не удалось открыть текущее медиа. При сохранении оно останется в анкете.");
+  }
+}
+
+$("close-sheet").onclick = () => sheet.close();
+sheet.onclick = event => { if (event.target === sheet) sheet.close(); };
+document.querySelectorAll("[data-tab]").forEach(node => {
+  node.onclick = () => openTab(node.dataset.tab);
+});
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && !$("home").hidden && !sheet.open && !previewMode) refreshHome(true);
+});
+if (!previewMode) setInterval(() => {
+  if (!document.hidden && !$("home").hidden && !sheet.open && !directThread && ["dashboard", "meetings"].includes(tab)) refreshHome();
+}, REFRESH_INTERVAL);
+
+async function enterTelegramApp() {
+  swapScreen("startup");
+  $("startup-message").textContent = "Загружаем приложение…";
+  $("startup-retry").hidden = true;
+  document.querySelector(".startup-spinner").hidden = false;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+  try {
+    const data = await connectHome(controller.signal, true);
+    const start = new URLSearchParams(initData).get("start_param") || "";
+    const room = /^team_([0-9a-f]{16})$/.exec(start)?.[1];
+    const requestId = /^request_([0-9a-f]{16})$/.exec(start)?.[1];
+    const dialogId = /^dialog_([0-9a-f]{16})$/.exec(start)?.[1];
+    if (data.registered && teamStartToken) {
+      await openTeamInviteLink(data, teamStartToken);
+    } else if (room && data.settings?.teams && data.group_dialogs?.some(team => team.id === room)) {
+      openTeam(room, "messages", data);
+    } else if (data.registered && (requestId || dialogId)) {
+      await openTab("meetings", data, "matches");
+      const request = chatRequests(data).find(person => person.public_id === requestId);
+      const dialog = data.matches.find(person => person.public_id === (dialogId || requestId));
+      if (request) showChatRequest(request);
+      else if (dialog) openDirectChat(dialog);
+    } else await openTab("dashboard", data);
+  } catch (error) {
+    document.querySelector(".startup-spinner").hidden = true;
+    $("startup-message").textContent = error.status === 401 ? "Открой приложение заново из Telegram."
+      : "Сервер временно недоступен. Нажми «Повторить».";
+    $("startup-retry").hidden = false;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+$("startup-retry").onclick = enterTelegramApp;
+
+async function initialize() {
+  if (isTelegram) {
+    await enterTelegramApp();
+    return;
+  }
+  swapScreen("welcome");
+  await settingsReady;
+  if (settings.preview && new URLSearchParams(location.search).has("demo")) {
+    await savePreview(null, null);
+    await openTab("dashboard");
+  } else if (!settings.preview) {
+    $("start").textContent = "Открыть в Telegram";
+    $("start").onclick = () => { location.href = MINI_APP_LINK; };
+  }
+}
+initialize();

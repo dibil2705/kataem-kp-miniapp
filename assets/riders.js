@@ -96,7 +96,7 @@ async function requestAPI(route, params = {}, base) {
   const result = await response.json().catch(() => null);
   if (!response.ok) {
     const error = new Error(result?.error || "Не удалось обновить данные.");
-    error.status = response.status;
+    error.status = result ? response.status : 502;
     throw error;
   }
   if (!result) throw new Error("Сервер вернул неожиданный ответ.");
@@ -144,24 +144,38 @@ async function currentFallback(signal) {
   return fallbackApiBase;
 }
 
-async function connectHome(signal) {
+const recentApiKey = "stoker:recent-api";
+
+async function connectAPI(route, signal, failedBase) {
   const controller = new AbortController();
   const cancel = () => controller.abort();
   if (signal?.aborted) cancel();
   signal?.addEventListener("abort", cancel, {once: true});
-  const connect = async base => ({
-    base, data: await requestAPI("me", {signal: controller.signal}, base)
-  });
+  const requests = new Map();
+  const connect = base => {
+    if (base === failedBase) return Promise.reject(new Error("Адрес API ещё недоступен."));
+    if (!requests.has(base)) requests.set(base, requestAPI(route, {signal: controller.signal}, base)
+      .then(data => ({base, data})));
+    return requests.get(base);
+  };
   const attempts = [connect(primaryApiBase)];
-  if (fallbackApiBase || window.MINI_APP_API_MANIFEST) {
+  if (fallbackApiBase) attempts.push(connect(fallbackApiBase));
+  if (window.MINI_APP_API_MANIFEST) {
+    try {
+      const recent = localStorage.getItem(recentApiKey);
+      if (/^https:\/\/[a-z0-9-]+\.app\.lhr\.life$/.test(recent)) attempts.push(connect(recent));
+    } catch { /* Storage is optional. */ }
     attempts.push(currentFallback(controller.signal).then(base => {
-      if (!base || base === primaryApiBase) throw new Error("Резервный адрес недоступен.");
+      if (!base) throw new Error("Резервный адрес API недоступен.");
       return connect(base);
     }));
   }
   try {
     const {base, data} = await Promise.any(attempts);
     activeApiBase = base;
+    if (window.MINI_APP_API_MANIFEST) {
+      try { localStorage.setItem(recentApiKey, base); } catch { /* Storage is optional. */ }
+    }
     return data;
   } catch (error) {
     throw error.errors?.find(failure => failure.status === 401)
@@ -170,6 +184,14 @@ async function connectHome(signal) {
     controller.abort();
     signal?.removeEventListener("abort", cancel);
   }
+}
+
+function connectHome(signal, startup = false) {
+  return connectAPI(startup ? "me?startup=1" : "me", signal);
+}
+
+function versionedRoute(route, version) {
+  return route + (route.includes("?") ? "&" : "?") + "version=" + encodeURIComponent(version || "");
 }
 
 async function readHome(signal) {
@@ -912,7 +934,10 @@ async function openTab(destination, data, section) {
   tab = destination;
   if ($("home").hidden) swapScreen("home");
   renderHome({scroll: !sameTab});
-  if (!data) void refreshHome(sameTab || destination === "meetings");
+  if (!data) {
+    if (destination === "meetings") void refreshMessageNotices();
+    void refreshHome(sameTab && destination !== "meetings");
+  }
 }
 
 async function act(action, person, extra = {}) {
@@ -1039,7 +1064,7 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden && !$("home").hidden && !sheet.open && !previewMode) refreshHome(true);
 });
 if (!previewMode) setInterval(() => {
-  if (!document.hidden && !$("home").hidden && !sheet.open && ["dashboard", "meetings"].includes(tab)) refreshHome();
+  if (!document.hidden && !$("home").hidden && !sheet.open && !directThread && ["dashboard", "meetings"].includes(tab)) refreshHome();
 }, REFRESH_INTERVAL);
 
 async function enterTelegramApp() {
@@ -1050,7 +1075,7 @@ async function enterTelegramApp() {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 15000);
   try {
-    const data = await connectHome(controller.signal);
+    const data = await connectHome(controller.signal, true);
     const start = new URLSearchParams(initData).get("start_param") || "";
     const room = /^team_([0-9a-f]{16})$/.exec(start)?.[1];
     const requestId = /^request_([0-9a-f]{16})$/.exec(start)?.[1];
