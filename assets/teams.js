@@ -469,17 +469,15 @@ function updateTeamInfo(info, room) {
   members.append(rosterHeading);
   for (const member of room.members) {
     const name = el("span", "", member.name);
-    const item = room.state === "closed" ? el("div", "team-member") : button("", "team-member", () => {
+    const item = button("", "team-member", () => {
       if (member.self) showRiderSheet(home.profile, true);
       else void showTeamMember(room, member);
     });
     item.append(name);
     const role = [member.host && "Создатель", member.self && "Ты"].filter(Boolean).join(" · ");
     if (role) item.append(el("small", "", role));
-    if (room.state !== "closed") {
-      item.setAttribute("aria-label", "Анкета · " + member.name);
-      item.append(icon("chevronNext"));
-    }
+    item.setAttribute("aria-label", "Анкета · " + member.name);
+    item.append(icon("chevronNext"));
     members.append(item);
   }
   for (const place of reserved) {
@@ -633,11 +631,16 @@ function updateTeamChat(area, room) {
   const log = area.querySelector(".team-chat-log");
   renderChatMessages(log, room.messages, "Договоритесь, где и во сколько встретитесь.",
     {scrollPosition: teamChatScroll, outbox: chatOutbox(`teams/${room.id}/message`)});
+  markTeamRead(room);
+}
+
+function markTeamRead(room) {
+  if (!chatIsVisible() || teamInfoOpen) return;
   const through = room.readableThrough ?? room.messages.at(-1)?.id ?? 0;
   const joinsThrough = room.last_join_id || 0;
   if ((through > (room.read_through || 0) || joinsThrough > (room.join_read_through || 0)
       || (room.state === "chat" && !room.seen_chat))
-      && !document.hidden && !teamReadAttempt) {
+      && !teamReadAttempt) {
     const attempt = {room: room.id};
     teamReadAttempt = attempt;
     void teamRequest(`teams/${room.id}/seen?compact=1`, messageRequest({through, joins_through: joinsThrough})).then(data => {

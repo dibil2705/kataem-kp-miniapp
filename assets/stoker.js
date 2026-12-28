@@ -1,5 +1,5 @@
 window.MINI_APP_API_BASE = "https://elza-hillier-jayde.ngrok-free.dev";
-window.MINI_APP_API_FALLBACK = "https://43c8132147b023.app.lhr.life";
+window.MINI_APP_API_FALLBACK = "https://4d43579a527c2b.app.lhr.life";
 window.MINI_APP_API_MANIFEST = "https://api.github.com/repos/dibil2705/kataem-kp-miniapp/contents/assets/connection.json?ref=main";
 ;
 const $ = (id) => document.getElementById(id);
@@ -1044,14 +1044,7 @@ function backSwipeTarget() {
     return {surface: photoViewer, back: () => photoViewer.close(),
       current: () => photoViewer.open && photoSession === session && photoScale === 1};
   }
-  if (sheet.open) {
-    const body = $("sheet-body");
-    const content = body.firstElementChild;
-    const back = sheet.querySelector(".picker-back");
-    const sheetPage = sheetPages.at(-1);
-    return {surface: sheetPage ? body : sheet, sheetPage, back: back ? () => back.click() : backSheet,
-      current: () => sheet.open && !photoViewer.open && body.firstElementChild === content};
-  }
+  if (sheet.open) return null;
   if (!$("registration").hidden && step > 0 && !submitting) {
     const currentStep = step;
     return {surface: $("registration"), back: goBack, previous: registrationBackPages[step],
@@ -1073,32 +1066,23 @@ function backSwipeTarget() {
 }
 
 function prepareBackSwipe(gesture) {
-  const {surface, previous, sheetPage} = gesture;
+  const {surface, previous} = gesture;
   const box = surface.getBoundingClientRect();
   surface.setAttribute("data-back-swiping", "");
-  if (surface === sheet || surface === photoViewer) return;
+  if (surface === photoViewer) return;
   const underlay = el("div", "back-swipe-underlay");
   const page = previous?.content.cloneNode(true) || el("div", "back-swipe-page");
   const shade = el("div", "back-swipe-shade");
   underlay.inert = true;
   underlay.setAttribute("aria-hidden", "true");
-  if (sheetPage) {
-    const sheetBox = sheet.getBoundingClientRect();
-    underlay.classList.add("back-swipe-sheet");
-    Object.assign(underlay.style, {top: (box.top - sheetBox.top + sheet.scrollTop - sheet.clientTop) + "px",
-      left: (box.left - sheetBox.left - sheet.clientLeft) + "px", width: box.width + "px", height: box.height + "px"});
-    page.style.top = (sheet.scrollTop - sheetPage.scroll) + "px";
-    page.append(...sheetPage.children.map(cloneBackContent));
-  } else {
-    const headerBottom = document.querySelector(".topbar").getBoundingClientRect().bottom;
-    const top = Math.max(box.top, headerBottom);
-    const viewport = window.visualViewport;
-    const bottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
-    Object.assign(underlay.style, {top: top + "px", left: box.left + "px", width: box.width + "px",
-      height: Math.max(0, bottom - top) + "px"});
-    page.style.top = (headerBottom - top + (previous?.top || 0)) + "px";
-    surface.style.setProperty("--back-swipe-height", Math.max(0, bottom - box.top) + "px");
-  }
+  const headerBottom = document.querySelector(".topbar").getBoundingClientRect().bottom;
+  const top = Math.max(box.top, headerBottom);
+  const viewport = window.visualViewport;
+  const bottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
+  Object.assign(underlay.style, {top: top + "px", left: box.left + "px", width: box.width + "px",
+    height: Math.max(0, bottom - top) + "px"});
+  page.style.top = (headerBottom - top + (previous?.top || 0)) + "px";
+  surface.style.setProperty("--back-swipe-height", Math.max(0, bottom - box.top) + "px");
   underlay.append(page, shade);
   surface.before(underlay);
   const log = page.querySelector(".team-chat-log");
@@ -1359,6 +1343,7 @@ function messageComposer(label, draft, outbox, {ready, apply, redraw}) {
 let restingViewport = null;
 let keyboardSession = false;
 let browserTracksKeyboard = false;
+let closingKeyboard = null;
 let viewportFrame = 0;
 let watchViewportUntil = 0;
 let observedChatLog = null;
@@ -1390,15 +1375,26 @@ function syncChatViewport() {
   const stableLoss = stable > 120 && restingViewport.stable - stable > 64
     ? restingViewport.stable - stable : 0;
   if ((focused || keyboardSession) && measuredLoss > 1) browserTracksKeyboard = true;
-  const loss = browserTracksKeyboard ? measuredLoss : stableLoss;
-  keyboardSession = focused || (keyboardSession && loss > 1);
+  let loss = browserTracksKeyboard ? measuredLoss : stableLoss;
+  // iOS can hold the old viewport until the keyboard has fully disappeared.
+  // Follow continuous changes directly. For a late resize, bridge the gap from blur.
+  if (closingKeyboard) {
+    const elapsed = performance.now() - closingKeyboard.start;
+    if (focused || !log || loss <= 1 || (elapsed < 50 && loss < closingKeyboard.loss - 1)) {
+      closingKeyboard = null;
+    } else {
+      const progress = Math.min(1, elapsed / 250);
+      loss = Math.min(loss, closingKeyboard.loss * (1 - progress) ** 2);
+    }
+  }
+  keyboardSession = focused || Boolean(closingKeyboard) || (keyboardSession && loss > 1);
   if (!keyboardSession) browserTracksKeyboard = false;
   if (!log) {
     $("home").removeAttribute("data-chat-keyboard");
     return;
   }
   const style = $("app").style;
-  const visibleHeight = Math.round(height - Math.max(0, loss - measuredLoss));
+  const visibleHeight = Math.round(height + measuredLoss - loss);
   const values = {"--chat-viewport-top": Math.round(top), "--chat-viewport-height": visibleHeight,
     "--chat-viewport-loss": keyboardSession ? Math.round(loss) : 0};
   for (const [name, value] of Object.entries(values)) {
@@ -1419,7 +1415,13 @@ function scheduleChatViewport() {
 for (const name of ["focusin", "focusout"]) {
   document.addEventListener(name, event => {
     if (!event.target.closest?.(".team-compose")) return;
-    if (name === "focusin") syncChatViewport();
+    if (name === "focusin") {
+      closingKeyboard = null;
+      syncChatViewport();
+    } else if (keyboardSession && !reduceNavigationMotion.matches) {
+      const loss = parseFloat($("app").style.getPropertyValue("--chat-viewport-loss"));
+      if (loss > 1) closingKeyboard = {start: performance.now(), loss};
+    }
     // Some WebViews update the viewport before they dispatch their resize event.
     watchViewportUntil = performance.now() + 500;
     scheduleChatViewport();
@@ -1464,11 +1466,31 @@ function isChatAtLatest(log) {
   return log.scrollHeight - log.clientHeight - log.scrollTop <= 32;
 }
 
+function chatIsVisible() {
+  return !document.hidden && telegram?.isActive !== false && !sheet.open && !photoViewer.open
+    && observedChatLog?.isConnected && observedChatLog.clientHeight > 0 && isChatAtLatest(observedChatLog);
+}
+
+function acknowledgeVisibleChat() {
+  if (!chatIsVisible()) return;
+  if (directThread) void markDirectRead(directThread);
+  else if (hasTeamChat(teamRoom)) markTeamRead(teamRoom);
+}
+
+document.addEventListener("visibilitychange", acknowledgeVisibleChat);
+telegram?.onEvent?.("activated", acknowledgeVisibleChat);
+$("sheet").addEventListener("close", acknowledgeVisibleChat);
+photoViewer.addEventListener("close", acknowledgeVisibleChat);
+
 function chatLog(label) {
   const log = el("div", "team-chat-log");
   log.setAttribute("aria-label", label);
   chatLogPins.set(log, true);
-  log.addEventListener("scroll", () => chatLogPins.set(log, isChatAtLatest(log)), {passive: true});
+  log.addEventListener("scroll", () => {
+    const pinned = isChatAtLatest(log);
+    if (pinned && !chatLogPins.get(log)) acknowledgeVisibleChat();
+    chatLogPins.set(log, pinned);
+  }, {passive: true});
   return log;
 }
 
@@ -1995,17 +2017,15 @@ function updateTeamInfo(info, room) {
   members.append(rosterHeading);
   for (const member of room.members) {
     const name = el("span", "", member.name);
-    const item = room.state === "closed" ? el("div", "team-member") : button("", "team-member", () => {
+    const item = button("", "team-member", () => {
       if (member.self) showRiderSheet(home.profile, true);
       else void showTeamMember(room, member);
     });
     item.append(name);
     const role = [member.host && "Создатель", member.self && "Ты"].filter(Boolean).join(" · ");
     if (role) item.append(el("small", "", role));
-    if (room.state !== "closed") {
-      item.setAttribute("aria-label", "Анкета · " + member.name);
-      item.append(icon("chevronNext"));
-    }
+    item.setAttribute("aria-label", "Анкета · " + member.name);
+    item.append(icon("chevronNext"));
     members.append(item);
   }
   for (const place of reserved) {
@@ -2159,11 +2179,16 @@ function updateTeamChat(area, room) {
   const log = area.querySelector(".team-chat-log");
   renderChatMessages(log, room.messages, "Договоритесь, где и во сколько встретитесь.",
     {scrollPosition: teamChatScroll, outbox: chatOutbox(`teams/${room.id}/message`)});
+  markTeamRead(room);
+}
+
+function markTeamRead(room) {
+  if (!chatIsVisible() || teamInfoOpen) return;
   const through = room.readableThrough ?? room.messages.at(-1)?.id ?? 0;
   const joinsThrough = room.last_join_id || 0;
   if ((through > (room.read_through || 0) || joinsThrough > (room.join_read_through || 0)
       || (room.state === "chat" && !room.seen_chat))
-      && !document.hidden && !teamReadAttempt) {
+      && !teamReadAttempt) {
     const attempt = {room: room.id};
     teamReadAttempt = attempt;
     void teamRequest(`teams/${room.id}/seen?compact=1`, messageRequest({through, joins_through: joinsThrough})).then(data => {
@@ -2316,7 +2341,8 @@ async function refreshDirectChat() {
 
 async function markDirectRead(thread) {
   const through = thread.data?.readableThrough ?? thread.data?.messages.at(-1)?.id ?? 0;
-  if (thread.acknowledging || thread.profileOpen || document.hidden || !through || through <= thread.data.read_through) return;
+  if (thread.acknowledging || thread.profileOpen || !through || through <= thread.data.read_through
+      || directThread !== thread || !chatIsVisible()) return;
   thread.acknowledging = true;
   try {
     const result = await teamRequest(directRoute(thread, "/seen?compact=1"), messageRequest({through}));
@@ -2340,6 +2366,7 @@ setInterval(() => {
 let home;
 let tab = "dashboard";
 let meetingSection = "matches";
+let closedGroupsExpanded = false;
 let selectedHistory = null;
 let historyBackPage = null;
 let dashboardBackPage = null;
@@ -3089,6 +3116,7 @@ function renderMeetings() {
   };
   for (const [key, title] of Object.entries(sections)) {
     const filter = button(title, "choice", () => {
+      if (key !== meetingSection) closedGroupsExpanded = false;
       meetingSection = key;
       selectedHistory = null;
       historyBackPage = null;
@@ -3163,17 +3191,34 @@ function renderGroupDialogs() {
     }
     view.append(section);
   }
-  const groups = [...(home.group_dialogs || [])].sort((a, b) => {
-    const activity = room => room.last_message_at || room.date;
-    return Number(a.state === "closed") - Number(b.state === "closed")
-      || activity(b).localeCompare(activity(a));
-  });
+  const groups = home.group_dialogs || [];
   if (!groups.length && !invites.length) {
     return empty("Пока нет групп", "Чат появится здесь, когда ты создашь команду или вступишь в неё.",
       "Найти команду", () => openTab("rooms"));
   }
   const notices = new Set(home.team_notices?.map(room => room.id));
-  for (const room of groups) {
+  const activity = room => room.last_message_at || room.date;
+  const active = groups.filter(room => room.state !== "closed").sort((a, b) => activity(b).localeCompare(activity(a)));
+  const closed = groups.filter(room => room.state === "closed").sort((a, b) => b.date.localeCompare(a.date));
+  if (active.length) {
+    view.append(el("h2", "group-list-title", "Открытые"));
+  } else if (!invites.length) {
+    view.append(button("Найти команду", "choice group-search", () => openTab("rooms")));
+  }
+  for (const room of active) view.append(dialogRow(room));
+  if (closed.length) {
+    const archive = el("details", "closed-groups");
+    const heading = el("summary", "group-list-title", "Закрытые");
+    heading.append(el("span", "", String(closed.length)), icon("chevronNext"));
+    archive.open = closedGroupsExpanded;
+    archive.ontoggle = () => {
+      if (archive.isConnected) closedGroupsExpanded = archive.open;
+    };
+    archive.append(heading, ...closed.map(dialogRow));
+    view.append(archive);
+  }
+
+  function dialogRow(room) {
     const unread = room.unread || notices.has(room.id);
     const row = button("", "meeting-link group-dialog", () => openTeam(room.id, "messages"));
     const text = el("div", "meeting-text");
@@ -3182,7 +3227,7 @@ function renderGroupDialogs() {
       el("span", "", room.last_message || [teamDate(room.date), options.resort[room.resort], status].join(" · ")));
     row.append(groupAvatar(), text, unread ? el("span", "dot") : icon("arrow"));
     row.setAttribute("aria-label", "Групповой чат · " + room.title + (unread ? " · есть новые сообщения" : ""));
-    view.append(row);
+    return row;
   }
 }
 
@@ -3297,6 +3342,7 @@ async function openTab(destination, data, section) {
   if (tab === "rooms" && destination !== "rooms") clearTeamSelection();
   telegram?.BackButton?.hide();
   if (destination === "meetings" && (section || tab !== "meetings")) {
+    if (tab !== "rooms" || section !== "groups") closedGroupsExpanded = false;
     meetingSection = section || "matches";
     selectedHistory = null;
     historyBackPage = null;

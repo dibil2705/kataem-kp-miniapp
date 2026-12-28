@@ -43,14 +43,7 @@ function backSwipeTarget() {
     return {surface: photoViewer, back: () => photoViewer.close(),
       current: () => photoViewer.open && photoSession === session && photoScale === 1};
   }
-  if (sheet.open) {
-    const body = $("sheet-body");
-    const content = body.firstElementChild;
-    const back = sheet.querySelector(".picker-back");
-    const sheetPage = sheetPages.at(-1);
-    return {surface: sheetPage ? body : sheet, sheetPage, back: back ? () => back.click() : backSheet,
-      current: () => sheet.open && !photoViewer.open && body.firstElementChild === content};
-  }
+  if (sheet.open) return null;
   if (!$("registration").hidden && step > 0 && !submitting) {
     const currentStep = step;
     return {surface: $("registration"), back: goBack, previous: registrationBackPages[step],
@@ -72,32 +65,23 @@ function backSwipeTarget() {
 }
 
 function prepareBackSwipe(gesture) {
-  const {surface, previous, sheetPage} = gesture;
+  const {surface, previous} = gesture;
   const box = surface.getBoundingClientRect();
   surface.setAttribute("data-back-swiping", "");
-  if (surface === sheet || surface === photoViewer) return;
+  if (surface === photoViewer) return;
   const underlay = el("div", "back-swipe-underlay");
   const page = previous?.content.cloneNode(true) || el("div", "back-swipe-page");
   const shade = el("div", "back-swipe-shade");
   underlay.inert = true;
   underlay.setAttribute("aria-hidden", "true");
-  if (sheetPage) {
-    const sheetBox = sheet.getBoundingClientRect();
-    underlay.classList.add("back-swipe-sheet");
-    Object.assign(underlay.style, {top: (box.top - sheetBox.top + sheet.scrollTop - sheet.clientTop) + "px",
-      left: (box.left - sheetBox.left - sheet.clientLeft) + "px", width: box.width + "px", height: box.height + "px"});
-    page.style.top = (sheet.scrollTop - sheetPage.scroll) + "px";
-    page.append(...sheetPage.children.map(cloneBackContent));
-  } else {
-    const headerBottom = document.querySelector(".topbar").getBoundingClientRect().bottom;
-    const top = Math.max(box.top, headerBottom);
-    const viewport = window.visualViewport;
-    const bottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
-    Object.assign(underlay.style, {top: top + "px", left: box.left + "px", width: box.width + "px",
-      height: Math.max(0, bottom - top) + "px"});
-    page.style.top = (headerBottom - top + (previous?.top || 0)) + "px";
-    surface.style.setProperty("--back-swipe-height", Math.max(0, bottom - box.top) + "px");
-  }
+  const headerBottom = document.querySelector(".topbar").getBoundingClientRect().bottom;
+  const top = Math.max(box.top, headerBottom);
+  const viewport = window.visualViewport;
+  const bottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
+  Object.assign(underlay.style, {top: top + "px", left: box.left + "px", width: box.width + "px",
+    height: Math.max(0, bottom - top) + "px"});
+  page.style.top = (headerBottom - top + (previous?.top || 0)) + "px";
+  surface.style.setProperty("--back-swipe-height", Math.max(0, bottom - box.top) + "px");
   underlay.append(page, shade);
   surface.before(underlay);
   const log = page.querySelector(".team-chat-log");

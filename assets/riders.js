@@ -1,6 +1,7 @@
 let home;
 let tab = "dashboard";
 let meetingSection = "matches";
+let closedGroupsExpanded = false;
 let selectedHistory = null;
 let historyBackPage = null;
 let dashboardBackPage = null;
@@ -750,6 +751,7 @@ function renderMeetings() {
   };
   for (const [key, title] of Object.entries(sections)) {
     const filter = button(title, "choice", () => {
+      if (key !== meetingSection) closedGroupsExpanded = false;
       meetingSection = key;
       selectedHistory = null;
       historyBackPage = null;
@@ -824,17 +826,34 @@ function renderGroupDialogs() {
     }
     view.append(section);
   }
-  const groups = [...(home.group_dialogs || [])].sort((a, b) => {
-    const activity = room => room.last_message_at || room.date;
-    return Number(a.state === "closed") - Number(b.state === "closed")
-      || activity(b).localeCompare(activity(a));
-  });
+  const groups = home.group_dialogs || [];
   if (!groups.length && !invites.length) {
     return empty("Пока нет групп", "Чат появится здесь, когда ты создашь команду или вступишь в неё.",
       "Найти команду", () => openTab("rooms"));
   }
   const notices = new Set(home.team_notices?.map(room => room.id));
-  for (const room of groups) {
+  const activity = room => room.last_message_at || room.date;
+  const active = groups.filter(room => room.state !== "closed").sort((a, b) => activity(b).localeCompare(activity(a)));
+  const closed = groups.filter(room => room.state === "closed").sort((a, b) => b.date.localeCompare(a.date));
+  if (active.length) {
+    view.append(el("h2", "group-list-title", "Открытые"));
+  } else if (!invites.length) {
+    view.append(button("Найти команду", "choice group-search", () => openTab("rooms")));
+  }
+  for (const room of active) view.append(dialogRow(room));
+  if (closed.length) {
+    const archive = el("details", "closed-groups");
+    const heading = el("summary", "group-list-title", "Закрытые");
+    heading.append(el("span", "", String(closed.length)), icon("chevronNext"));
+    archive.open = closedGroupsExpanded;
+    archive.ontoggle = () => {
+      if (archive.isConnected) closedGroupsExpanded = archive.open;
+    };
+    archive.append(heading, ...closed.map(dialogRow));
+    view.append(archive);
+  }
+
+  function dialogRow(room) {
     const unread = room.unread || notices.has(room.id);
     const row = button("", "meeting-link group-dialog", () => openTeam(room.id, "messages"));
     const text = el("div", "meeting-text");
@@ -843,7 +862,7 @@ function renderGroupDialogs() {
       el("span", "", room.last_message || [teamDate(room.date), options.resort[room.resort], status].join(" · ")));
     row.append(groupAvatar(), text, unread ? el("span", "dot") : icon("arrow"));
     row.setAttribute("aria-label", "Групповой чат · " + room.title + (unread ? " · есть новые сообщения" : ""));
-    view.append(row);
+    return row;
   }
 }
 
@@ -958,6 +977,7 @@ async function openTab(destination, data, section) {
   if (tab === "rooms" && destination !== "rooms") clearTeamSelection();
   telegram?.BackButton?.hide();
   if (destination === "meetings" && (section || tab !== "meetings")) {
+    if (tab !== "rooms" || section !== "groups") closedGroupsExpanded = false;
     meetingSection = section || "matches";
     selectedHistory = null;
     historyBackPage = null;

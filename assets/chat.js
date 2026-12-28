@@ -149,6 +149,7 @@ function messageComposer(label, draft, outbox, {ready, apply, redraw}) {
 let restingViewport = null;
 let keyboardSession = false;
 let browserTracksKeyboard = false;
+let closingKeyboard = null;
 let viewportFrame = 0;
 let watchViewportUntil = 0;
 let observedChatLog = null;
@@ -180,15 +181,26 @@ function syncChatViewport() {
   const stableLoss = stable > 120 && restingViewport.stable - stable > 64
     ? restingViewport.stable - stable : 0;
   if ((focused || keyboardSession) && measuredLoss > 1) browserTracksKeyboard = true;
-  const loss = browserTracksKeyboard ? measuredLoss : stableLoss;
-  keyboardSession = focused || (keyboardSession && loss > 1);
+  let loss = browserTracksKeyboard ? measuredLoss : stableLoss;
+  // iOS can hold the old viewport until the keyboard has fully disappeared.
+  // Follow continuous changes directly. For a late resize, bridge the gap from blur.
+  if (closingKeyboard) {
+    const elapsed = performance.now() - closingKeyboard.start;
+    if (focused || !log || loss <= 1 || (elapsed < 50 && loss < closingKeyboard.loss - 1)) {
+      closingKeyboard = null;
+    } else {
+      const progress = Math.min(1, elapsed / 250);
+      loss = Math.min(loss, closingKeyboard.loss * (1 - progress) ** 2);
+    }
+  }
+  keyboardSession = focused || Boolean(closingKeyboard) || (keyboardSession && loss > 1);
   if (!keyboardSession) browserTracksKeyboard = false;
   if (!log) {
     $("home").removeAttribute("data-chat-keyboard");
     return;
   }
   const style = $("app").style;
-  const visibleHeight = Math.round(height - Math.max(0, loss - measuredLoss));
+  const visibleHeight = Math.round(height + measuredLoss - loss);
   const values = {"--chat-viewport-top": Math.round(top), "--chat-viewport-height": visibleHeight,
     "--chat-viewport-loss": keyboardSession ? Math.round(loss) : 0};
   for (const [name, value] of Object.entries(values)) {
@@ -209,7 +221,13 @@ function scheduleChatViewport() {
 for (const name of ["focusin", "focusout"]) {
   document.addEventListener(name, event => {
     if (!event.target.closest?.(".team-compose")) return;
-    if (name === "focusin") syncChatViewport();
+    if (name === "focusin") {
+      closingKeyboard = null;
+      syncChatViewport();
+    } else if (keyboardSession && !reduceNavigationMotion.matches) {
+      const loss = parseFloat($("app").style.getPropertyValue("--chat-viewport-loss"));
+      if (loss > 1) closingKeyboard = {start: performance.now(), loss};
+    }
     // Some WebViews update the viewport before they dispatch their resize event.
     watchViewportUntil = performance.now() + 500;
     scheduleChatViewport();
@@ -254,11 +272,31 @@ function isChatAtLatest(log) {
   return log.scrollHeight - log.clientHeight - log.scrollTop <= 32;
 }
 
+function chatIsVisible() {
+  return !document.hidden && telegram?.isActive !== false && !sheet.open && !photoViewer.open
+    && observedChatLog?.isConnected && observedChatLog.clientHeight > 0 && isChatAtLatest(observedChatLog);
+}
+
+function acknowledgeVisibleChat() {
+  if (!chatIsVisible()) return;
+  if (directThread) void markDirectRead(directThread);
+  else if (hasTeamChat(teamRoom)) markTeamRead(teamRoom);
+}
+
+document.addEventListener("visibilitychange", acknowledgeVisibleChat);
+telegram?.onEvent?.("activated", acknowledgeVisibleChat);
+$("sheet").addEventListener("close", acknowledgeVisibleChat);
+photoViewer.addEventListener("close", acknowledgeVisibleChat);
+
 function chatLog(label) {
   const log = el("div", "team-chat-log");
   log.setAttribute("aria-label", label);
   chatLogPins.set(log, true);
-  log.addEventListener("scroll", () => chatLogPins.set(log, isChatAtLatest(log)), {passive: true});
+  log.addEventListener("scroll", () => {
+    const pinned = isChatAtLatest(log);
+    if (pinned && !chatLogPins.get(log)) acknowledgeVisibleChat();
+    chatLogPins.set(log, pinned);
+  }, {passive: true});
   return log;
 }
 

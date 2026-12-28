@@ -128,7 +128,8 @@ async function refreshDirectChat() {
 
 async function markDirectRead(thread) {
   const through = thread.data?.readableThrough ?? thread.data?.messages.at(-1)?.id ?? 0;
-  if (thread.acknowledging || thread.profileOpen || document.hidden || !through || through <= thread.data.read_through) return;
+  if (thread.acknowledging || thread.profileOpen || !through || through <= thread.data.read_through
+      || directThread !== thread || !chatIsVisible()) return;
   thread.acknowledging = true;
   try {
     const result = await teamRequest(directRoute(thread, "/seen?compact=1"), messageRequest({through}));
