@@ -1,5 +1,5 @@
 window.MINI_APP_API_BASE = "https://elza-hillier-jayde.ngrok-free.dev";
-window.MINI_APP_API_FALLBACK = "https://348f665c3b93a8.app.lhr.life";
+window.MINI_APP_API_FALLBACK = "https://43c8132147b023.app.lhr.life";
 window.MINI_APP_API_MANIFEST = "https://api.github.com/repos/dibil2705/kataem-kp-miniapp/contents/assets/connection.json?ref=main";
 ;
 const $ = (id) => document.getElementById(id);
@@ -1009,22 +1009,16 @@ function captureChatBackPage() {
 
 function prepareChatSwipe(gesture) {
   const box = view.getBoundingClientRect();
-  const top = document.querySelector(".topbar").getBoundingClientRect().bottom;
-  const viewport = window.visualViewport;
-  const bottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
-  const composer = gesture.chat.querySelector(".team-compose").getBoundingClientRect();
   const underlay = el("div", "chat-back-underlay");
   const page = gesture.backPage?.content.cloneNode(true) || el("div", "chat-back-page");
   const shade = el("div", "chat-back-shade");
   underlay.inert = true;
   underlay.setAttribute("aria-hidden", "true");
-  Object.assign(underlay.style, {top: top + "px", left: box.left + "px",
-    width: box.width + "px", height: Math.max(0, bottom - top) + "px"});
+  Object.assign(underlay.style, {top: box.top + "px", left: box.left + "px",
+    width: box.width + "px", height: box.height + "px"});
   page.style.top = -(gesture.backPage?.scroll || 0) + "px";
   underlay.append(page, shade);
   view.before(underlay);
-  view.style.setProperty("--chat-swipe-height", Math.max(0, bottom - box.top) + "px");
-  view.style.setProperty("--chat-swipe-input-top", (composer.top - box.top) + "px");
   view.setAttribute("data-chat-swiping", "");
   Object.assign(gesture, {underlay, page, shade, width: box.width});
 }
@@ -1064,9 +1058,7 @@ async function finishChatSwipe(gesture, back = false) {
   } finally {
     gesture.underlay?.remove();
     view.removeAttribute("data-chat-swiping");
-    for (const property of ["transform", "--chat-swipe-height", "--chat-swipe-input-top"]) {
-      view.style.removeProperty(property);
-    }
+    view.style.removeProperty("transform");
     chatSwipeSettling = false;
   }
 }
@@ -1245,6 +1237,13 @@ function messageComposer(label, draft, outbox, {ready, apply, redraw}) {
   input.placeholder = label;
   input.setAttribute("aria-label", label);
   input.value = draft.text;
+  // Focus on the tap without asking the WebView to scroll the field into view.
+  input.onmousedown = event => {
+    if (event.button === 0 && document.activeElement !== input) event.preventDefault();
+  };
+  input.onclick = () => {
+    if (document.activeElement !== input) input.focus({preventScroll: true});
+  };
   const send = button("Отправить", "round-button", null, "send");
   send.type = "submit";
   send.onpointerdown = event => {
@@ -1270,79 +1269,123 @@ function messageComposer(label, draft, outbox, {ready, apply, redraw}) {
   return form;
 }
 
-let restingChatHeight = window.visualViewport?.height || window.innerHeight;
-let chatKeyboard = false;
-let chatKeyboardScroll;
+let restingViewport = null;
+let keyboardSession = false;
+let browserTracksKeyboard = false;
+let viewportFrame = 0;
+let watchViewportUntil = 0;
+let observedChatLog = null;
+const chatLogPins = new WeakMap();
+const chatLogResize = new ResizeObserver(entries => {
+  for (const {target: log} of entries) {
+    if (chatLogPins.get(log)) log.scrollTop = log.scrollHeight;
+  }
+});
 
 function syncChatViewport() {
-  const homeScreen = $("home");
   const viewport = window.visualViewport;
-  const height = viewport?.height || window.innerHeight;
-  const bottom = height + (viewport?.offsetTop || 0);
-  const focused = document.activeElement?.closest(".team-compose");
-  const composer = focused || (chatKeyboard && homeScreen.querySelector(".team-compose"));
-  if (!composer) restingChatHeight = height;
-  const inset = composer ? Math.max(0, window.innerHeight - bottom) : 0;
-  const shrink = composer ? Math.max(inset, restingChatHeight - bottom) : 0;
-  const keyboard = shrink > 1;
-  homeScreen.toggleAttribute("data-chat-keyboard", keyboard);
-  homeScreen.style.setProperty("--chat-keyboard-inset", Math.round(inset) + "px");
-  homeScreen.style.setProperty("--chat-layout-shrink", Math.round(shrink - inset) + "px");
-  if (focused && keyboard) {
-    clearTimeout(chatKeyboardScroll);
-    chatKeyboardScroll = setTimeout(() => {
-      const log = focused.closest(".team-chat")?.querySelector(".team-chat-log");
-      if (log && focused.contains(document.activeElement)) scrollChatToLatest(log);
-    }, 100);
+  const top = Math.max(0, viewport?.offsetTop || 0);
+  const height = viewport?.height > 1 ? viewport.height : window.innerHeight;
+  if (height <= 1) return;
+  const stable = Number(telegram?.viewportStableHeight) || 0;
+  const focused = Boolean(document.activeElement?.closest(".team-compose"));
+  const log = $("home").hidden ? null : $("view").querySelector(".team-chat-log");
+  if (log !== observedChatLog) {
+    chatLogResize.disconnect();
+    observedChatLog = log;
+    if (log) chatLogResize.observe(log);
   }
-  chatKeyboard = keyboard;
+  if (!restingViewport || restingViewport.width !== window.innerWidth || (!focused && !keyboardSession)) {
+    restingViewport = {bottom: height + top, stable, width: window.innerWidth};
+  }
+  // Use Telegram's stable height only if the WebView has yet to report a smaller viewport.
+  const measuredLoss = Math.max(0, restingViewport.bottom - height - top);
+  const stableLoss = stable > 120 && restingViewport.stable - stable > 64
+    ? restingViewport.stable - stable : 0;
+  if ((focused || keyboardSession) && measuredLoss > 1) browserTracksKeyboard = true;
+  const loss = browserTracksKeyboard ? measuredLoss : stableLoss;
+  keyboardSession = focused || (keyboardSession && loss > 1);
+  if (!keyboardSession) browserTracksKeyboard = false;
+  if (!log) {
+    $("home").removeAttribute("data-chat-keyboard");
+    return;
+  }
+  const style = $("app").style;
+  const visibleHeight = Math.round(height - Math.max(0, loss - measuredLoss));
+  const values = {"--chat-viewport-top": Math.round(top), "--chat-viewport-height": visibleHeight,
+    "--chat-viewport-loss": keyboardSession ? Math.round(loss) : 0};
+  for (const [name, value] of Object.entries(values)) {
+    if (style.getPropertyValue(name) !== value + "px") style.setProperty(name, value + "px");
+  }
+  $("home").toggleAttribute("data-chat-keyboard", keyboardSession && loss > 1);
 }
 
-document.addEventListener("focusin", syncChatViewport);
-document.addEventListener("focusout", () => requestAnimationFrame(syncChatViewport));
-window.addEventListener("resize", syncChatViewport);
-window.visualViewport?.addEventListener("resize", syncChatViewport);
-window.visualViewport?.addEventListener("scroll", syncChatViewport);
-telegram?.onEvent?.("viewportChanged", syncChatViewport);
+function scheduleChatViewport() {
+  if (viewportFrame) return;
+  viewportFrame = requestAnimationFrame(time => {
+    viewportFrame = 0;
+    syncChatViewport();
+    if (time < watchViewportUntil) scheduleChatViewport();
+  });
+}
+
+for (const name of ["focusin", "focusout"]) {
+  document.addEventListener(name, event => {
+    if (!event.target.closest?.(".team-compose")) return;
+    if (name === "focusin") syncChatViewport();
+    // Some WebViews update the viewport before they dispatch their resize event.
+    watchViewportUntil = performance.now() + 500;
+    scheduleChatViewport();
+  });
+}
+window.addEventListener("resize", scheduleChatViewport);
+window.visualViewport?.addEventListener("resize", scheduleChatViewport);
+window.visualViewport?.addEventListener("scroll", scheduleChatViewport);
+telegram?.onEvent?.("viewportChanged", scheduleChatViewport);
 
 let keyboardSwipe = null;
 document.addEventListener("touchstart", event => {
   keyboardSwipe = null;
   const input = document.activeElement;
   const form = input?.closest(".team-compose");
-  if (!chatKeyboard || !form || event.touches.length !== 1
-      || event.target.closest?.(".team-chat") !== form.closest(".team-chat") || form.contains(event.target)) return;
+  if (!form || sheet.open || photoViewer.open || event.touches.length !== 1
+      || !$("view").contains(event.target) || form.contains(event.target)) return;
   const touch = event.touches[0];
-  if (touch.clientY >= form.getBoundingClientRect().top) return;
-  keyboardSwipe = {input, form, x: touch.clientX, y: touch.clientY};
+  keyboardSwipe = {input, x: touch.clientX, y: touch.clientY};
 }, {passive: true});
 document.addEventListener("touchmove", event => {
   if (!keyboardSwipe || event.touches.length !== 1) return;
-  const {input, form, x, y} = keyboardSwipe;
+  const {input, x, y} = keyboardSwipe;
   const touch = event.touches[0];
   const distance = touch.clientY - y;
-  if (!chatKeyboard || document.activeElement !== input || distance < -10
-      || Math.abs(touch.clientX - x) > Math.max(24, distance)) {
+  const sideways = Math.abs(touch.clientX - x);
+  if (document.activeElement !== input || distance < -10 || (sideways > 16 && sideways >= distance)) {
     keyboardSwipe = null;
     return;
   }
-  if (distance >= 28 && touch.clientY >= form.getBoundingClientRect().bottom - 26) {
+  if (distance >= 44 && distance > sideways * 1.4) {
     keyboardSwipe = null;
     input.blur();
+    if (telegram?.isVersionAtLeast?.("9.1")) telegram.hideKeyboard?.();
   }
 }, {passive: true});
 for (const event of ["touchend", "touchcancel"]) {
   document.addEventListener(event, () => { keyboardSwipe = null; }, {passive: true});
 }
 
-function scrollChatToLatest(log) {
-  const composer = log.closest(".team-chat")?.querySelector(".team-compose");
-  if (!composer || composer.hidden || !log.isConnected) return;
-  const covered = log.getBoundingClientRect().bottom - composer.getBoundingClientRect().top + 8;
-  if (covered > 0) window.scrollBy(0, covered);
+function isChatAtLatest(log) {
+  return log.scrollHeight - log.clientHeight - log.scrollTop <= 32;
 }
 
-function renderChatMessages(log, confirmed, emptyText, {openAtLatest = false, outbox} = {}) {
+function chatLog(label) {
+  const log = el("div", "team-chat-log");
+  log.setAttribute("aria-label", label);
+  chatLogPins.set(log, true);
+  log.addEventListener("scroll", () => chatLogPins.set(log, isChatAtLatest(log)), {passive: true});
+  return log;
+}
+
+function renderChatMessages(log, confirmed, emptyText, {scrollPosition, outbox}) {
   const keys = new Set(confirmed.filter(item => item.self && item.client_key).map(item => item.client_key));
   outbox.pending = outbox.pending.filter(item => {
     if (!keys.has(item.client_key)) return true;
@@ -1354,10 +1397,7 @@ function renderChatMessages(log, confirmed, emptyText, {openAtLatest = false, ou
   const signature = JSON.stringify(items.map(({controller, timer, ...item}) => item));
   if (signature === log.dataset.messages) return;
   const initial = log.dataset.messages === undefined;
-  const composer = log.closest(".team-chat").querySelector(".team-compose");
-  const logBottom = log.getBoundingClientRect().bottom;
-  const composerTop = composer.getBoundingClientRect().top;
-  const atBottom = logBottom <= composerTop + 48 && logBottom > 0;
+  const atBottom = isChatAtLatest(log);
   const previousLast = log.lastElementChild?.dataset.messageId;
   log.dataset.messages = signature;
   const messages = items.map(item => {
@@ -1389,9 +1429,12 @@ function renderChatMessages(log, confirmed, emptyText, {openAtLatest = false, ou
   });
   log.replaceChildren(...(messages.length ? messages : [el("p", "sheet-caption", emptyText)]));
   const last = items[items.length - 1];
-  if (last && (initial ? openAtLatest : atBottom || (last.self && String(last.client_key || last.id) !== previousLast))) {
-    requestAnimationFrame(() => scrollChatToLatest(log));
+  if (initial && scrollPosition !== null) {
+    log.scrollTop = scrollPosition;
+  } else if (atBottom || (last?.self && String(last.client_key || last.id) !== previousLast)) {
+    log.scrollTop = log.scrollHeight;
   }
+  chatLogPins.set(log, isChatAtLatest(log));
 }
 ;
 let teamSection = "available";
@@ -1765,10 +1808,10 @@ function teamChatPreview() {
 }
 
 function showTeamInfo(open) {
-  if (open) teamChatScroll = window.scrollY;
+  if (open) teamChatScroll = view.querySelector(".team-chat-log").scrollTop;
   teamInfoOpen = open;
   drawTeams();
-  window.scrollTo(0, open ? 0 : teamChatScroll || 0);
+  if (open) window.scrollTo(0, 0);
   if (!open) teamChatScroll = null;
 }
 
@@ -1799,8 +1842,7 @@ function renderTeamDetail(area) {
   chat.dataset.team = room.id;
   const status = el("p", "sheet-caption team-chat-status");
   status.hidden = true;
-  const log = el("div", "team-chat-log");
-  log.setAttribute("aria-label", "Сообщения команды");
+  const log = chatLog("Сообщения команды");
   const isCurrent = () => tab === "rooms" && teamRoomId === room.id;
   const outbox = chatOutbox(`teams/${room.id}/message`);
   chat.append(status, el("div", "team-tip-area"), log,
@@ -1822,6 +1864,7 @@ function renderTeamDetail(area) {
       },
     }));
   area.append(chat);
+  syncChatViewport();
   updateTeamChat(area, room);
 }
 
@@ -2019,7 +2062,7 @@ function updateTeamChat(area, room) {
 
   const log = area.querySelector(".team-chat-log");
   renderChatMessages(log, room.messages, "Договоритесь, где и во сколько встретитесь.",
-    {openAtLatest: teamChatScroll === null, outbox: chatOutbox(`teams/${room.id}/message`)});
+    {scrollPosition: teamChatScroll, outbox: chatOutbox(`teams/${room.id}/message`)});
   const through = room.readableThrough ?? room.messages.at(-1)?.id ?? 0;
   const joinsThrough = room.last_join_id || 0;
   if ((through > (room.read_through || 0) || joinsThrough > (room.join_read_through || 0)
@@ -2068,7 +2111,6 @@ function renderDirectChat() {
     view.append(chatHeader({title: "Профиль собеседника", backLabel: "К переписке", back: () => {
       thread.profileOpen = false;
       renderHome();
-      window.scrollTo(0, thread.scrollPosition);
       thread.scrollPosition = null;
       void markDirectRead(thread);
     }}), profile);
@@ -2078,13 +2120,12 @@ function renderDirectChat() {
     backLabel: "К сообщениям", back: () => openTab("meetings", undefined, "matches"),
     openLabel: "Открыть профиль · " + person.name, open: () => {
       thread.profileOpen = true;
-      thread.scrollPosition = window.scrollY;
+      thread.scrollPosition = view.querySelector(".team-chat-log").scrollTop;
       renderHome({scroll: true});
     }}));
   const chat = el("section", "team-chat direct-thread");
   const status = el("p", "sheet-caption direct-status");
-  const log = el("div", "team-chat-log");
-  log.setAttribute("aria-label", "Личные сообщения");
+  const log = chatLog("Личные сообщения");
   const outbox = chatOutbox(directRoute(thread, "/message"));
   const isCurrent = () => directThread?.person.public_id === person.public_id;
   const form = messageComposer("Сообщение", thread.draft, outbox, {
@@ -2106,6 +2147,7 @@ function renderDirectChat() {
   });
   chat.append(status, log, form);
   view.append(chat);
+  syncChatViewport();
   updateDirectChat();
 }
 
@@ -2136,7 +2178,7 @@ function updateDirectChat() {
   if (!thread.data) return;
   renderChatMessages(chat.querySelector(".team-chat-log"), thread.data.messages,
     "Договоритесь, когда покатаетесь вместе.",
-    {openAtLatest: thread.scrollPosition === null, outbox: chatOutbox(directRoute(thread, "/message"))});
+    {scrollPosition: thread.scrollPosition, outbox: chatOutbox(directRoute(thread, "/message"))});
   const summary = home.matches.find(person => person.public_id === thread.person.public_id);
   const latest = thread.data.messages.at(-1);
   if (summary && latest && (!summary.last_message_id || summary.last_message_id <= latest.id)) {

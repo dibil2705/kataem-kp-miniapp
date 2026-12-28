@@ -19,7 +19,6 @@ function renderDirectChat() {
     view.append(chatHeader({title: "Профиль собеседника", backLabel: "К переписке", back: () => {
       thread.profileOpen = false;
       renderHome();
-      window.scrollTo(0, thread.scrollPosition);
       thread.scrollPosition = null;
       void markDirectRead(thread);
     }}), profile);
@@ -29,13 +28,12 @@ function renderDirectChat() {
     backLabel: "К сообщениям", back: () => openTab("meetings", undefined, "matches"),
     openLabel: "Открыть профиль · " + person.name, open: () => {
       thread.profileOpen = true;
-      thread.scrollPosition = window.scrollY;
+      thread.scrollPosition = view.querySelector(".team-chat-log").scrollTop;
       renderHome({scroll: true});
     }}));
   const chat = el("section", "team-chat direct-thread");
   const status = el("p", "sheet-caption direct-status");
-  const log = el("div", "team-chat-log");
-  log.setAttribute("aria-label", "Личные сообщения");
+  const log = chatLog("Личные сообщения");
   const outbox = chatOutbox(directRoute(thread, "/message"));
   const isCurrent = () => directThread?.person.public_id === person.public_id;
   const form = messageComposer("Сообщение", thread.draft, outbox, {
@@ -57,6 +55,7 @@ function renderDirectChat() {
   });
   chat.append(status, log, form);
   view.append(chat);
+  syncChatViewport();
   updateDirectChat();
 }
 
@@ -87,7 +86,7 @@ function updateDirectChat() {
   if (!thread.data) return;
   renderChatMessages(chat.querySelector(".team-chat-log"), thread.data.messages,
     "Договоритесь, когда покатаетесь вместе.",
-    {openAtLatest: thread.scrollPosition === null, outbox: chatOutbox(directRoute(thread, "/message"))});
+    {scrollPosition: thread.scrollPosition, outbox: chatOutbox(directRoute(thread, "/message"))});
   const summary = home.matches.find(person => person.public_id === thread.person.public_id);
   const latest = thread.data.messages.at(-1);
   if (summary && latest && (!summary.last_message_id || summary.last_message_id <= latest.id)) {

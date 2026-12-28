@@ -369,10 +369,10 @@ function teamChatPreview() {
 }
 
 function showTeamInfo(open) {
-  if (open) teamChatScroll = window.scrollY;
+  if (open) teamChatScroll = view.querySelector(".team-chat-log").scrollTop;
   teamInfoOpen = open;
   drawTeams();
-  window.scrollTo(0, open ? 0 : teamChatScroll || 0);
+  if (open) window.scrollTo(0, 0);
   if (!open) teamChatScroll = null;
 }
 
@@ -403,8 +403,7 @@ function renderTeamDetail(area) {
   chat.dataset.team = room.id;
   const status = el("p", "sheet-caption team-chat-status");
   status.hidden = true;
-  const log = el("div", "team-chat-log");
-  log.setAttribute("aria-label", "Сообщения команды");
+  const log = chatLog("Сообщения команды");
   const isCurrent = () => tab === "rooms" && teamRoomId === room.id;
   const outbox = chatOutbox(`teams/${room.id}/message`);
   chat.append(status, el("div", "team-tip-area"), log,
@@ -426,6 +425,7 @@ function renderTeamDetail(area) {
       },
     }));
   area.append(chat);
+  syncChatViewport();
   updateTeamChat(area, room);
 }
 
@@ -623,7 +623,7 @@ function updateTeamChat(area, room) {
 
   const log = area.querySelector(".team-chat-log");
   renderChatMessages(log, room.messages, "Договоритесь, где и во сколько встретитесь.",
-    {openAtLatest: teamChatScroll === null, outbox: chatOutbox(`teams/${room.id}/message`)});
+    {scrollPosition: teamChatScroll, outbox: chatOutbox(`teams/${room.id}/message`)});
   const through = room.readableThrough ?? room.messages.at(-1)?.id ?? 0;
   const joinsThrough = room.last_join_id || 0;
   if ((through > (room.read_through || 0) || joinsThrough > (room.join_read_through || 0)

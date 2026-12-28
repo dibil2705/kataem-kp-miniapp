@@ -23,7 +23,7 @@
   text-overflow: ellipsis;
 }
 .team-field { display: grid; gap: 5px; font-size: 13px; color: var(--muted); min-width: 0; }
-.team-field input, .team-field select, .team-compose textarea {
+.team-field input, .team-field select {
   min-width: 0;
   width: 100%;
   min-height: 44px;
@@ -97,12 +97,28 @@
 .team-room-actions button:disabled { opacity: .48; }
 .team-room-actions .sheet-caption { margin: 0; }
 .team-room-actions .team-danger { color: #ff7771; }
-.team-chat { display: grid; gap: 10px; }
-.team-chat:has(.team-compose:not([hidden])) { margin-bottom: 65px; }
-.team-chat.recruiting {
+#app:has(#home:not([hidden]) .team-chat) > .topbar {
+  position: fixed;
+  top: var(--chat-viewport-top, 0px);
+  inset-inline: max(0px, calc((100% - 470px) / 2));
+}
+#view:has(.team-chat) {
+  position: fixed;
+  top: calc(var(--chat-viewport-top, 0px) + var(--header-height));
+  inset-inline: max(0px, calc((100% - 470px) / 2));
+  height: max(0px, calc(min(100dvh, var(--chat-viewport-height, 100dvh)) - var(--header-height)));
+  padding-bottom: max(0px, calc(var(--nav-height) - var(--chat-viewport-loss, 0px)));
+}
+#view:has(.team-chat), .team-content:has(.team-chat), .team-chat {
+  display: flex;
+  flex-direction: column;
+}
+.team-content:has(.team-chat), .team-chat { flex: 1; min-height: 0; }
+.team-chat { gap: 8px; }
+.team-chat.recruiting .team-chat-log {
   border: 1px solid #3b3b40;
   border-radius: 17px;
-  padding: 11px 12px 4px;
+  padding: 9px;
 }
 .team-tip-area:empty { display: none; }
 .team-travel-tip {
@@ -120,12 +136,18 @@
 .team-travel-tip p { margin: 0; flex: 1; }
 .team-travel-tip .round-button { width: 31px; height: 31px; }
 .team-chat-log {
+  flex: 1;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  min-height: 120px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  overflow-anchor: none;
   padding: 4px 1px 9px;
 }
+.team-chat-log > * { flex: none; }
+.team-chat-log > :first-child { margin-top: auto; }
 .team-message {
   align-self: flex-start;
   min-width: 0;
@@ -173,12 +195,8 @@
 .team-system-message .message-time { display: inline; margin-inline-start: 7px; }
 .team-system-message .message-meta { display: inline; }
 .team-compose {
-  position: fixed;
-  bottom: max(var(--chat-keyboard-inset, 0px), calc(var(--nav-height) - var(--chat-layout-shrink, 0px)));
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 4;
-  width: min(100%, 470px);
+  flex: none;
+  margin-inline: calc(-1 * var(--gutter));
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
@@ -203,7 +221,6 @@
 }
 .team-compose textarea::placeholder { color: #a4a4ab; }
 .team-compose textarea:focus { border-color: #676770; outline: none; }
-#home[data-chat-keyboard] { padding-bottom: max(var(--nav-height), var(--chat-keyboard-inset)); }
 #home[data-chat-keyboard] .dock { visibility: hidden; opacity: 0; pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) {
   #home:has(.team-compose) .dock { transition: opacity 140ms ease; }
@@ -223,17 +240,10 @@
 .chat-back-page { bottom: auto; padding-inline: var(--gutter); }
 .chat-back-shade { background: #000; }
 #view[data-chat-swiping] {
-  position: relative;
   z-index: 2;
-  min-height: var(--chat-swipe-height);
   background: var(--background);
   box-shadow: -8px 0 24px #0005;
   will-change: transform;
-}
-#view[data-chat-swiping] .team-compose {
-  position: absolute;
-  top: var(--chat-swipe-input-top);
-  bottom: auto;
 }
 
 button.group-dialog {
@@ -267,6 +277,7 @@ button.group-dialog {
   border-bottom: 1px solid #29292e;
   background: #101012;
 }
+#view:has(.team-chat) .conversation-header { position: static; flex: none; }
 .conversation-back.round-button { width: 43px; height: 43px; flex: none; }
 #home .conversation-back svg { width: 22px; height: 22px; stroke-width: 2.3; }
 .conversation-heading {
@@ -300,7 +311,6 @@ button.group-dialog {
 .conversation-subtitle { color: #aaaab2; font-size: 12px; line-height: 1.25; font-weight: 500; }
 #home .conversation-target > svg { width: 16px; height: 16px; color: #aaaab2; }
 .conversation-profile { padding-top: 3px; }
-.direct-thread .team-chat-log { min-height: min(34dvh, 300px); }
 .chat-requests { display: grid; gap: 6px; margin-bottom: 14px; }
 button.chat-request {
   display: flex;
