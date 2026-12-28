@@ -1,5 +1,5 @@
 window.MINI_APP_API_BASE = "https://elza-hillier-jayde.ngrok-free.dev";
-window.MINI_APP_API_FALLBACK = "https://c2a355f9a7fcca.app.lhr.life";
+window.MINI_APP_API_FALLBACK = "https://348f665c3b93a8.app.lhr.life";
 window.MINI_APP_API_MANIFEST = "https://api.github.com/repos/dibil2705/kataem-kp-miniapp/contents/assets/connection.json?ref=main";
 ;
 const $ = (id) => document.getElementById(id);
@@ -904,23 +904,27 @@ function showFriends() {
   if (rows.childElementCount) content.push(rows);
   else if (!content.length) content.push(el("p", "sheet-caption",
     "Добавляй райдеров из анкет или приглашай друзей по ссылке."));
-  if (home.possible_friends?.length) {
-    const suggested = el("section", "friends-list");
-    suggested.append(el("h3", "sheet-section-title", "Возможные друзья"));
-    for (const person of home.possible_friends) {
-      const row = button("", "friend-row", () => showTeammate(person));
-      const text = el("div", "meeting-text");
-      text.append(el("strong", "", person.name), el("span", "", "Из прошлой команды"));
-      row.append(portrait(person, true), text, icon("arrow"));
-      suggested.append(row);
-    }
-    content.push(suggested);
+  const possible = button("Возможные друзья", "choice", showPossibleFriends);
+  possible.append(icon("chevronNext"));
+  showSheet("Друзья", possible, ...content, invite);
+}
+
+function showPossibleFriends() {
+  const back = button("← К друзьям", "text-button picker-back", showFriends);
+  const rows = el("div", "friends-list");
+  for (const person of home.possible_friends || []) {
+    const row = button("", "friend-row", () => showTeammate(person));
+    const text = el("div", "meeting-text");
+    text.append(el("strong", "", person.name), el("span", "", "Из прошлой команды"));
+    row.append(portrait(person, true), text, icon("arrow"));
+    rows.append(row);
   }
-  showSheet("Друзья", ...content, invite);
+  showSheet("Возможные друзья", back, rows.childElementCount ? rows
+    : el("p", "sheet-caption", "Здесь появятся райдеры из прошлых команд."));
 }
 
 function showTeammate(person) {
-  const back = button("← К друзьям", "text-button picker-back", showFriends);
+  const back = button("← К возможным друзьям", "text-button picker-back", showPossibleFriends);
   const content = el("div", "friend-preview");
   content.append(portrait(person), details(person, profileMenuButton(person)), friendButton(person));
   showSheet("Профиль райдера", back, content);
@@ -990,6 +994,42 @@ function openTelegramShare(link, text) {
 function messageRequest(payload) {
   return {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)};
 }
+
+let chatBackSwipe = null;
+document.addEventListener("touchstart", event => {
+  chatBackSwipe = null;
+  if (event.touches.length !== 1 || sheet.open || photoViewer.open
+      || event.target.closest?.("textarea, input, select")) return;
+  const chat = view.querySelector(".team-chat");
+  const back = view.querySelector(".conversation-back");
+  if (!chat || !back) return;
+  const touch = event.touches[0];
+  chatBackSwipe = {chat, back, id: touch.identifier, x: touch.clientX, y: touch.clientY};
+}, {passive: true});
+document.addEventListener("touchmove", event => {
+  if (!chatBackSwipe) return;
+  const touch = event.touches[0];
+  if (event.touches.length !== 1 || touch.identifier !== chatBackSwipe.id) {
+    chatBackSwipe = null;
+    return;
+  }
+  const dx = touch.clientX - chatBackSwipe.x;
+  const dy = Math.abs(touch.clientY - chatBackSwipe.y);
+  if (dx < -14 || (dy > 16 && dy >= dx)) chatBackSwipe = null;
+}, {passive: true});
+document.addEventListener("touchend", event => {
+  const gesture = chatBackSwipe;
+  chatBackSwipe = null;
+  if (!gesture || !gesture.chat.isConnected || sheet.open || photoViewer.open) return;
+  const touch = Array.from(event.changedTouches).find(item => item.identifier === gesture.id);
+  if (!touch) return;
+  const dx = touch.clientX - gesture.x;
+  const dy = Math.abs(touch.clientY - gesture.y);
+  if (dx < 65 || dx < dy * 1.5) return;
+  if (event.cancelable) event.preventDefault();
+  gesture.back.click();
+}, {passive: false});
+document.addEventListener("touchcancel", () => { chatBackSwipe = null; }, {passive: true});
 
 function chatHeader({title, subtitle, avatar, backLabel, back, openLabel, open}) {
   const header = el("header", "conversation-header");
@@ -1484,21 +1524,19 @@ function renderTeamList(area) {
       }
     }
     date.value = teamFilters.date;
-    const level = teamLevelSelect(teamFilters.level, "Любой");
-    const controls = [["date", date], ["level", level]];
+    const level = teamLevelSelect(teamFilters.level, "Уровень");
+    const controls = [["date", "Дата", date], ["level", "Уровень", level]];
     const group = resortGroup(home.profile.resort);
     const zones = Object.entries(group?.zones || {});
-    filters.append(teamFields("Дата", date), teamFields("Уровень", level));
     if (zones.length) {
       const zone = el("select", "");
       zone.append(new Option("Все зоны", group.all), ...zones.map(([code, name]) => new Option(name, code)));
       zone.value = teamSearchResort();
-      const field = teamFields("Зона катания", zone);
-      field.classList.add("team-filter-zone");
-      filters.append(field);
-      controls.push(["resort", zone]);
+      controls.push(["resort", "Зона катания", zone]);
     }
-    for (const [key, select] of controls) {
+    for (const [key, label, select] of controls) {
+      select.setAttribute("aria-label", label);
+      filters.append(select);
       select.onchange = () => {
         teamFilters[key] = select.value;
         void refreshTeams();
@@ -1661,7 +1699,7 @@ function renderTeamDetail(area) {
 
 function teamChatSubtitle(room) {
   if (room.state === "open") {
-    const status = room.reserved_count ? "В резерве " + room.reserved_count : "Идёт набор";
+    const status = room.reserved_count ? "Ждём ответов · " + room.reserved_count : "Идёт набор";
     return `${room.size} из ${room.capacity} · ${status}`;
   }
   const noun = teamMemberPlural.select(room.size);
@@ -1705,15 +1743,15 @@ function updateTeamInfo(info, room) {
   }
   for (const place of reserved) {
     const row = el("div", "team-member team-reserved");
-    row.append(el("span", "", place.name), el("small", "", "Забронировано"));
+    row.append(el("span", "", place.name), el("small", "", "Запрос отправлен"));
     if (place.can_cancel) {
-      row.append(button("Снять бронь · " + place.name, "round-button team-release",
+      row.append(button("Отменить запрос · " + place.name, "round-button team-release",
         () => confirmReleaseTeamPlace(room, place), "pass"));
     }
     members.append(row);
   }
   if (!room.joined && room.reserved_count && !room.reserved_for_you) {
-    members.append(el("p", "sheet-caption team-reservation-caption", "Забронировано мест — " + room.reserved_count));
+    members.append(el("p", "sheet-caption team-reservation-caption", "Запросов без ответа · " + room.reserved_count));
   }
   info.replaceChildren(overview, members);
   if (room.state === "closed") return;
@@ -1729,12 +1767,12 @@ function updateTeamInfo(info, room) {
   } else {
     const join = button("Присоединиться", "primary", () => teamOperation(room.id, "join", {invite: teamInviteToken}));
     join.disabled = !room.can_join;
-    if (room.reserved_for_you) actions.append(el("p", "sheet-caption team-reserved-for-you", "Для тебя забронировано место."));
+    if (room.invited) actions.append(el("p", "sheet-caption team-reserved-for-you", "Тебе отправили запрос на вступление."));
     actions.append(join);
     if (!room.can_join) {
       const reason = room.level && room.level !== home.profile.level
         ? "Для этой команды выбран другой уровень." : room.free_seats === 0 && !room.reserved_for_you
-          ? "Оставшиеся места забронированы." : "На эту дату ты уже в команде.";
+          ? "Свободных мест сейчас нет." : "На эту дату ты уже в команде.";
       actions.append(el("p", "sheet-caption", reason));
     }
     if (room.invited) actions.append(button("Отклонить приглашение", "choice", () => declineTeamInvitation(room)));
@@ -1770,7 +1808,7 @@ function showTeamInviteFriends(room) {
       row.disabled = true;
       try {
         const {sent} = await teamRequest(`teams/${room.id}/invite-friend`, messageRequest({target: person.public_id}));
-        const status = sent ? "Место забронировано" : "Приглашение уже отправлялось";
+        const status = sent ? "Запрос отправлен" : "Запрос уже отправлялся";
         label.replaceChildren(el("strong", "", person.name), el("span", "", status));
         row.setAttribute("aria-label", status + " · " + person.name);
         if (teamRoomId === room.id) void refreshTeams();
@@ -1790,14 +1828,14 @@ function showTeamInviteFriends(room) {
 }
 
 function confirmReleaseTeamPlace(room, place) {
-  showSheet("Снять бронь?", el("p", "sheet-caption", "Место снова станет доступно, а приглашение будет отменено."),
-    button("Снять бронь", "sheet-action danger", () =>
+  showSheet("Отменить запрос?", el("p", "sheet-caption", "После отмены место снова станет доступно."),
+    button("Отменить запрос", "sheet-action danger", () =>
       teamOperation(room.id, "cancel-invite", {target: place.public_id}, () => sheet.close())));
 }
 
 function finishTeamRecruiting(room) {
   if (!room.reserved_count) return teamOperation(room.id, "start");
-  showSheet("Завершить набор?", el("p", "sheet-caption", "Брони и приглашения, на которые ещё не ответили, будут отменены."),
+  showSheet("Завершить набор?", el("p", "sheet-caption", "Запросы без ответа будут отменены."),
     button("Завершить набор", "primary", () =>
       teamOperation(room.id, "start", {release_reservations: true}, () => sheet.close())));
 }
@@ -3111,7 +3149,8 @@ async function enterTelegramApp() {
     const dialogId = /^dialog_([0-9a-f]{16})$/.exec(start)?.[1];
     if (data.registered && teamStartToken) {
       await openTeamInviteLink(data, teamStartToken);
-    } else if (room && data.settings?.teams && data.group_dialogs?.some(team => team.id === room)) {
+    } else if (room && data.settings?.teams && [data.group_dialogs, data.team_invites]
+      .some(rooms => rooms?.some(team => team.id === room))) {
       openTeam(room, "messages", data);
     } else if (data.registered && (requestId || dialogId)) {
       await openTab("meetings", data, "matches");

@@ -240,21 +240,19 @@ function renderTeamList(area) {
       }
     }
     date.value = teamFilters.date;
-    const level = teamLevelSelect(teamFilters.level, "Любой");
-    const controls = [["date", date], ["level", level]];
+    const level = teamLevelSelect(teamFilters.level, "Уровень");
+    const controls = [["date", "Дата", date], ["level", "Уровень", level]];
     const group = resortGroup(home.profile.resort);
     const zones = Object.entries(group?.zones || {});
-    filters.append(teamFields("Дата", date), teamFields("Уровень", level));
     if (zones.length) {
       const zone = el("select", "");
       zone.append(new Option("Все зоны", group.all), ...zones.map(([code, name]) => new Option(name, code)));
       zone.value = teamSearchResort();
-      const field = teamFields("Зона катания", zone);
-      field.classList.add("team-filter-zone");
-      filters.append(field);
-      controls.push(["resort", zone]);
+      controls.push(["resort", "Зона катания", zone]);
     }
-    for (const [key, select] of controls) {
+    for (const [key, label, select] of controls) {
+      select.setAttribute("aria-label", label);
+      filters.append(select);
       select.onchange = () => {
         teamFilters[key] = select.value;
         void refreshTeams();
@@ -417,7 +415,7 @@ function renderTeamDetail(area) {
 
 function teamChatSubtitle(room) {
   if (room.state === "open") {
-    const status = room.reserved_count ? "В резерве " + room.reserved_count : "Идёт набор";
+    const status = room.reserved_count ? "Ждём ответов · " + room.reserved_count : "Идёт набор";
     return `${room.size} из ${room.capacity} · ${status}`;
   }
   const noun = teamMemberPlural.select(room.size);
@@ -461,15 +459,15 @@ function updateTeamInfo(info, room) {
   }
   for (const place of reserved) {
     const row = el("div", "team-member team-reserved");
-    row.append(el("span", "", place.name), el("small", "", "Забронировано"));
+    row.append(el("span", "", place.name), el("small", "", "Запрос отправлен"));
     if (place.can_cancel) {
-      row.append(button("Снять бронь · " + place.name, "round-button team-release",
+      row.append(button("Отменить запрос · " + place.name, "round-button team-release",
         () => confirmReleaseTeamPlace(room, place), "pass"));
     }
     members.append(row);
   }
   if (!room.joined && room.reserved_count && !room.reserved_for_you) {
-    members.append(el("p", "sheet-caption team-reservation-caption", "Забронировано мест — " + room.reserved_count));
+    members.append(el("p", "sheet-caption team-reservation-caption", "Запросов без ответа · " + room.reserved_count));
   }
   info.replaceChildren(overview, members);
   if (room.state === "closed") return;
@@ -485,12 +483,12 @@ function updateTeamInfo(info, room) {
   } else {
     const join = button("Присоединиться", "primary", () => teamOperation(room.id, "join", {invite: teamInviteToken}));
     join.disabled = !room.can_join;
-    if (room.reserved_for_you) actions.append(el("p", "sheet-caption team-reserved-for-you", "Для тебя забронировано место."));
+    if (room.invited) actions.append(el("p", "sheet-caption team-reserved-for-you", "Тебе отправили запрос на вступление."));
     actions.append(join);
     if (!room.can_join) {
       const reason = room.level && room.level !== home.profile.level
         ? "Для этой команды выбран другой уровень." : room.free_seats === 0 && !room.reserved_for_you
-          ? "Оставшиеся места забронированы." : "На эту дату ты уже в команде.";
+          ? "Свободных мест сейчас нет." : "На эту дату ты уже в команде.";
       actions.append(el("p", "sheet-caption", reason));
     }
     if (room.invited) actions.append(button("Отклонить приглашение", "choice", () => declineTeamInvitation(room)));
@@ -526,7 +524,7 @@ function showTeamInviteFriends(room) {
       row.disabled = true;
       try {
         const {sent} = await teamRequest(`teams/${room.id}/invite-friend`, messageRequest({target: person.public_id}));
-        const status = sent ? "Место забронировано" : "Приглашение уже отправлялось";
+        const status = sent ? "Запрос отправлен" : "Запрос уже отправлялся";
         label.replaceChildren(el("strong", "", person.name), el("span", "", status));
         row.setAttribute("aria-label", status + " · " + person.name);
         if (teamRoomId === room.id) void refreshTeams();
@@ -546,14 +544,14 @@ function showTeamInviteFriends(room) {
 }
 
 function confirmReleaseTeamPlace(room, place) {
-  showSheet("Снять бронь?", el("p", "sheet-caption", "Место снова станет доступно, а приглашение будет отменено."),
-    button("Снять бронь", "sheet-action danger", () =>
+  showSheet("Отменить запрос?", el("p", "sheet-caption", "После отмены место снова станет доступно."),
+    button("Отменить запрос", "sheet-action danger", () =>
       teamOperation(room.id, "cancel-invite", {target: place.public_id}, () => sheet.close())));
 }
 
 function finishTeamRecruiting(room) {
   if (!room.reserved_count) return teamOperation(room.id, "start");
-  showSheet("Завершить набор?", el("p", "sheet-caption", "Брони и приглашения, на которые ещё не ответили, будут отменены."),
+  showSheet("Завершить набор?", el("p", "sheet-caption", "Запросы без ответа будут отменены."),
     button("Завершить набор", "primary", () =>
       teamOperation(room.id, "start", {release_reservations: true}, () => sheet.close())));
 }

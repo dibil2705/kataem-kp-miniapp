@@ -2,6 +2,42 @@ function messageRequest(payload) {
   return {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)};
 }
 
+let chatBackSwipe = null;
+document.addEventListener("touchstart", event => {
+  chatBackSwipe = null;
+  if (event.touches.length !== 1 || sheet.open || photoViewer.open
+      || event.target.closest?.("textarea, input, select")) return;
+  const chat = view.querySelector(".team-chat");
+  const back = view.querySelector(".conversation-back");
+  if (!chat || !back) return;
+  const touch = event.touches[0];
+  chatBackSwipe = {chat, back, id: touch.identifier, x: touch.clientX, y: touch.clientY};
+}, {passive: true});
+document.addEventListener("touchmove", event => {
+  if (!chatBackSwipe) return;
+  const touch = event.touches[0];
+  if (event.touches.length !== 1 || touch.identifier !== chatBackSwipe.id) {
+    chatBackSwipe = null;
+    return;
+  }
+  const dx = touch.clientX - chatBackSwipe.x;
+  const dy = Math.abs(touch.clientY - chatBackSwipe.y);
+  if (dx < -14 || (dy > 16 && dy >= dx)) chatBackSwipe = null;
+}, {passive: true});
+document.addEventListener("touchend", event => {
+  const gesture = chatBackSwipe;
+  chatBackSwipe = null;
+  if (!gesture || !gesture.chat.isConnected || sheet.open || photoViewer.open) return;
+  const touch = Array.from(event.changedTouches).find(item => item.identifier === gesture.id);
+  if (!touch) return;
+  const dx = touch.clientX - gesture.x;
+  const dy = Math.abs(touch.clientY - gesture.y);
+  if (dx < 65 || dx < dy * 1.5) return;
+  if (event.cancelable) event.preventDefault();
+  gesture.back.click();
+}, {passive: false});
+document.addEventListener("touchcancel", () => { chatBackSwipe = null; }, {passive: true});
+
 function chatHeader({title, subtitle, avatar, backLabel, back, openLabel, open}) {
   const header = el("header", "conversation-header");
   header.append(button(backLabel, "round-button conversation-back", back, "chevronBack"));

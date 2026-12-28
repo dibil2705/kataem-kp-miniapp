@@ -1082,7 +1082,8 @@ async function enterTelegramApp() {
     const dialogId = /^dialog_([0-9a-f]{16})$/.exec(start)?.[1];
     if (data.registered && teamStartToken) {
       await openTeamInviteLink(data, teamStartToken);
-    } else if (room && data.settings?.teams && data.group_dialogs?.some(team => team.id === room)) {
+    } else if (room && data.settings?.teams && [data.group_dialogs, data.team_invites]
+      .some(rooms => rooms?.some(team => team.id === room))) {
       openTeam(room, "messages", data);
     } else if (data.registered && (requestId || dialogId)) {
       await openTab("meetings", data, "matches");

@@ -281,23 +281,27 @@ function showFriends() {
   if (rows.childElementCount) content.push(rows);
   else if (!content.length) content.push(el("p", "sheet-caption",
     "Добавляй райдеров из анкет или приглашай друзей по ссылке."));
-  if (home.possible_friends?.length) {
-    const suggested = el("section", "friends-list");
-    suggested.append(el("h3", "sheet-section-title", "Возможные друзья"));
-    for (const person of home.possible_friends) {
-      const row = button("", "friend-row", () => showTeammate(person));
-      const text = el("div", "meeting-text");
-      text.append(el("strong", "", person.name), el("span", "", "Из прошлой команды"));
-      row.append(portrait(person, true), text, icon("arrow"));
-      suggested.append(row);
-    }
-    content.push(suggested);
+  const possible = button("Возможные друзья", "choice", showPossibleFriends);
+  possible.append(icon("chevronNext"));
+  showSheet("Друзья", possible, ...content, invite);
+}
+
+function showPossibleFriends() {
+  const back = button("← К друзьям", "text-button picker-back", showFriends);
+  const rows = el("div", "friends-list");
+  for (const person of home.possible_friends || []) {
+    const row = button("", "friend-row", () => showTeammate(person));
+    const text = el("div", "meeting-text");
+    text.append(el("strong", "", person.name), el("span", "", "Из прошлой команды"));
+    row.append(portrait(person, true), text, icon("arrow"));
+    rows.append(row);
   }
-  showSheet("Друзья", ...content, invite);
+  showSheet("Возможные друзья", back, rows.childElementCount ? rows
+    : el("p", "sheet-caption", "Здесь появятся райдеры из прошлых команд."));
 }
 
 function showTeammate(person) {
-  const back = button("← К друзьям", "text-button picker-back", showFriends);
+  const back = button("← К возможным друзьям", "text-button picker-back", showPossibleFriends);
   const content = el("div", "friend-preview");
   content.append(portrait(person), details(person, profileMenuButton(person)), friendButton(person));
   showSheet("Профиль райдера", back, content);
