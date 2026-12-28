@@ -82,7 +82,7 @@ function showResortZones(group, current) {
     item.setAttribute("aria-pressed", String(selected === code));
     list.append(item);
   }
-  const back = button("← Все курорты", "text-button picker-back", showResortPicker);
+  const back = button("← Все курорты", "text-button picker-back", backSheet);
   showSheet(group.name, back, list, save);
 }
 
@@ -287,7 +287,7 @@ function showFriends() {
 }
 
 function showPossibleFriends() {
-  const back = button("← К друзьям", "text-button picker-back", showFriends);
+  const back = button("← К друзьям", "text-button picker-back", backSheet);
   const rows = el("div", "friends-list");
   for (const person of home.possible_friends || []) {
     const row = button("", "friend-row", () => showTeammate(person));
@@ -301,14 +301,14 @@ function showPossibleFriends() {
 }
 
 function showTeammate(person) {
-  const back = button("← К возможным друзьям", "text-button picker-back", showPossibleFriends);
+  const back = button("← К возможным друзьям", "text-button picker-back", backSheet);
   const content = el("div", "friend-preview");
   content.append(portrait(person), details(person, profileMenuButton(person)), friendButton(person));
   showSheet("Профиль райдера", back, content);
 }
 
 function showFriend(person) {
-  const back = button("← К друзьям", "text-button picker-back", showFriends);
+  const back = button("← К друзьям", "text-button picker-back", backSheet);
   const match = home.matches.find(item => item.public_id === person.public_id);
   const content = el("div", "friend-preview");
   content.append(portrait(person), details(person, profileMenuButton(person)));

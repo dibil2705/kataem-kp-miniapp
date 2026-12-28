@@ -14,6 +14,7 @@ let teamInfoOpen = false;
 let teamChatScroll = null;
 let teamInviteToken = null;
 let teamBackPage = null;
+let teamInfoBackPage = null;
 const teamMemberPlural = new Intl.PluralRules("ru");
 
 function teamRequest(route, params = {}) {
@@ -41,6 +42,7 @@ function clearTeamSelection() {
   teamChatScroll = null;
   teamInviteToken = null;
   teamBackPage = null;
+  teamInfoBackPage = null;
   teamRevision++;
   teamReading = false;
 }
@@ -50,7 +52,7 @@ function openTeam(id, origin = "rooms", data, inviteToken = null) {
     clearTeamSelection();
     if ((tab === "rooms" && origin === "rooms")
         || (tab === "meetings" && origin === "messages" && meetingSection === "groups")) {
-      teamBackPage = captureChatBackPage();
+      teamBackPage = captureBackPage();
     }
   }
   teamRoomId = id;
@@ -343,7 +345,7 @@ function createTeamWizard() {
     count.value = String(draft.capacity);
     const back = button("← Назад", "text-button picker-back", () => {
       Object.assign(draft, {title: name.value.trim(), capacity: Number(count.value)});
-      chooseFilters();
+      backSheet();
     });
     const create = button("Создать комнату", "primary", async () => {
       Object.assign(draft, {title: name.value.trim(), capacity: Number(count.value)});
@@ -369,7 +371,12 @@ function teamChatPreview() {
 }
 
 function showTeamInfo(open) {
-  if (open) teamChatScroll = view.querySelector(".team-chat-log").scrollTop;
+  if (open) {
+    teamChatScroll = view.querySelector(".team-chat-log").scrollTop;
+    teamInfoBackPage = captureBackPage();
+  } else {
+    teamInfoBackPage = null;
+  }
   teamInfoOpen = open;
   drawTeams();
   if (open) window.scrollTo(0, 0);
@@ -380,16 +387,18 @@ function renderTeamDetail(area) {
   const backLabel = teamOrigin === "messages" ? "К сообщениям" : "К командам";
   const back = () => openTeamList();
   const room = teamRoom || teamChatPreview();
+  const infoHeader = () => chatHeader({title: "О команде", backLabel: "К переписке",
+    backPage: teamInfoBackPage, back: () => showTeamInfo(false)});
   if (!teamRoom && (teamInfoOpen || !hasTeamChat(room))) {
-    area.append(chatHeader({title: "Команда", backLabel, back}));
+    area.append(teamInfoOpen ? infoHeader() : chatHeader({title: "Команда", backLabel, back, backPage: teamBackPage}));
     area.append(el("p", "sheet-caption", teamError || "Загружаем комнату…"));
     if (teamError) area.append(button("Повторить", "choice", refreshTeams));
     return;
   }
   if (teamInfoOpen || !hasTeamChat(room)) {
     const header = hasTeamChat(room)
-      ? chatHeader({title: "О команде", backLabel: "К переписке", back: () => showTeamInfo(false)})
-      : chatHeader({title: "О команде", backLabel, back});
+      ? infoHeader()
+      : chatHeader({title: "О команде", backLabel, back, backPage: teamBackPage});
     const info = el("section", "team-info");
     info.dataset.team = room.id;
     area.append(header, info);
@@ -397,7 +406,7 @@ function renderTeamDetail(area) {
     return;
   }
   const subtitle = teamChatSubtitle(room);
-  area.append(chatHeader({title: room.title, subtitle, avatar: groupAvatar(), backLabel, back,
+  area.append(chatHeader({title: room.title, subtitle, avatar: groupAvatar(), backLabel, back, backPage: teamBackPage,
     openLabel: "Открыть информацию о команде · " + room.title, open: () => showTeamInfo(true)}));
   const chat = el("section", "team-chat");
   chat.dataset.team = room.id;
@@ -533,7 +542,7 @@ function showTeamInviteFriends(room) {
   const members = new Set([...room.members, ...(room.reserved_places || [])].map(member => member.public_id));
   const eligible = (home.friends || []).filter(person => !members.has(person.public_id)
     && (!room.level || room.level === person.level));
-  const back = button("← Назад", "text-button picker-back", () => showTeamInviteOptions(room));
+  const back = button("← Назад", "text-button picker-back", backSheet);
   const list = el("div", "friends-list");
   for (const person of eligible) {
     const row = button("", "friend-row", async () => {

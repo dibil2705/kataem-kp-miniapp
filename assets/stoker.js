@@ -13,6 +13,7 @@ const primaryApiBase = window.MINI_APP_API_BASE || "";
 let fallbackApiBase = window.MINI_APP_API_FALLBACK || "";
 let activeApiBase = primaryApiBase;
 let step = 0;
+const registrationBackPages = [];
 let seasonSelected = false;
 let media = null;
 let mediaUrl = null;
@@ -185,8 +186,15 @@ function swapScreen(screen) {
 
 function showStep(value) {
   if (submitting) return;
+  if (step === 0 && value > 0) {
+    registrationBackPages.length = 0;
+    registrationBackPages[1] = captureBackPage(editing ? $("view") : $("welcome"));
+  } else if (value === step + 1) {
+    registrationBackPages[value] = captureBackPage($("registration"));
+  }
   if (value === 0) {
     step = 0;
+    registrationBackPages.length = 0;
     telegram?.BackButton?.hide();
     if (editing) {
       editing = false;
@@ -705,7 +713,7 @@ function showResortZones(group, current) {
     item.setAttribute("aria-pressed", String(selected === code));
     list.append(item);
   }
-  const back = button("← Все курорты", "text-button picker-back", showResortPicker);
+  const back = button("← Все курорты", "text-button picker-back", backSheet);
   showSheet(group.name, back, list, save);
 }
 
@@ -910,7 +918,7 @@ function showFriends() {
 }
 
 function showPossibleFriends() {
-  const back = button("← К друзьям", "text-button picker-back", showFriends);
+  const back = button("← К друзьям", "text-button picker-back", backSheet);
   const rows = el("div", "friends-list");
   for (const person of home.possible_friends || []) {
     const row = button("", "friend-row", () => showTeammate(person));
@@ -924,14 +932,14 @@ function showPossibleFriends() {
 }
 
 function showTeammate(person) {
-  const back = button("← К возможным друзьям", "text-button picker-back", showPossibleFriends);
+  const back = button("← К возможным друзьям", "text-button picker-back", backSheet);
   const content = el("div", "friend-preview");
   content.append(portrait(person), details(person, profileMenuButton(person)), friendButton(person));
   showSheet("Профиль райдера", back, content);
 }
 
 function showFriend(person) {
-  const back = button("← К друзьям", "text-button picker-back", showFriends);
+  const back = button("← К друзьям", "text-button picker-back", backSheet);
   const match = home.matches.find(item => item.public_id === person.public_id);
   const content = el("div", "friend-preview");
   content.append(portrait(person), details(person, profileMenuButton(person)));
@@ -991,143 +999,222 @@ function openTelegramShare(link, text) {
   else location.href = share;
 }
 ;
-function messageRequest(payload) {
-  return {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)};
-}
+let backSwipe = null;
+let backSwipeSettling = false;
+const reduceNavigationMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const backButtonPages = new WeakMap();
 
-let chatBackSwipe = null;
-let chatSwipeSettling = false;
-const reduceChatMotion = matchMedia("(prefers-reduced-motion: reduce)");
-
-function captureChatBackPage() {
-  const content = view.cloneNode(true);
+function cloneBackContent(source) {
+  const content = source.cloneNode(true);
   content.removeAttribute("id");
   content.querySelectorAll("[id]").forEach(node => node.removeAttribute("id"));
-  content.className = "chat-back-page";
-  return {content, scroll: window.scrollY};
+  for (const video of content.querySelectorAll("video")) {
+    video.removeAttribute("autoplay");
+    video.removeAttribute("src");
+    video.replaceChildren();
+  }
+  return content;
 }
 
-function prepareChatSwipe(gesture) {
-  const box = view.getBoundingClientRect();
-  const underlay = el("div", "chat-back-underlay");
-  const page = gesture.backPage?.content.cloneNode(true) || el("div", "chat-back-page");
-  const shade = el("div", "chat-back-shade");
+function captureBackPage(source = $("view")) {
+  const content = cloneBackContent(source);
+  content.classList.add("back-swipe-page");
+  if (source.id === "view") content.classList.add("back-swipe-view");
+  const bounds = source.getBoundingClientRect();
+  const log = source.querySelector(".team-chat-log");
+  if (log) {
+    content.classList.add("back-swipe-chat");
+    content.style.height = bounds.height + "px";
+    content.style.paddingBottom = getComputedStyle(source).paddingBottom;
+  }
+  const top = bounds.top - document.querySelector(".topbar").getBoundingClientRect().bottom;
+  return {content, top, scroll: window.scrollY, chatScroll: log?.scrollTop};
+}
+
+function swipeBackButton(control, previous) {
+  control.setAttribute("data-swipe-back", "");
+  backButtonPages.set(control, previous);
+  return control;
+}
+
+function backSwipeTarget() {
+  if (photoViewer.open) {
+    const session = photoSession;
+    if (photoScale > 1) return null;
+    return {surface: photoViewer, back: () => photoViewer.close(),
+      current: () => photoViewer.open && photoSession === session && photoScale === 1};
+  }
+  if (sheet.open) {
+    const body = $("sheet-body");
+    const content = body.firstElementChild;
+    const back = sheet.querySelector(".picker-back");
+    const sheetPage = sheetPages.at(-1);
+    return {surface: sheetPage ? body : sheet, sheetPage, back: back ? () => back.click() : backSheet,
+      current: () => sheet.open && !photoViewer.open && body.firstElementChild === content};
+  }
+  if (!$("registration").hidden && step > 0 && !submitting) {
+    const currentStep = step;
+    return {surface: $("registration"), back: goBack, previous: registrationBackPages[step],
+      current: () => !$("registration").hidden && step === currentStep && !submitting && !sheet.open};
+  }
+  if ($("home").hidden) return null;
+  const control = view.querySelector("[data-swipe-back]");
+  const current = anchor => !$("home").hidden && !sheet.open && !photoViewer.open && anchor.isConnected;
+  if (control) {
+    return {surface: view, back: () => control.click(), previous: backButtonPages.get(control),
+      current: () => current(control)};
+  }
+  if (tab === "profile" || (tab === "rooms" && !teamRoomId)) {
+    const anchor = view.firstElementChild;
+    return {surface: view, back: () => openTab("dashboard"), previous: dashboardBackPage,
+      current: () => Boolean(anchor && current(anchor))};
+  }
+  return null;
+}
+
+function prepareBackSwipe(gesture) {
+  const {surface, previous, sheetPage} = gesture;
+  const box = surface.getBoundingClientRect();
+  surface.setAttribute("data-back-swiping", "");
+  if (surface === sheet || surface === photoViewer) return;
+  const underlay = el("div", "back-swipe-underlay");
+  const page = previous?.content.cloneNode(true) || el("div", "back-swipe-page");
+  const shade = el("div", "back-swipe-shade");
   underlay.inert = true;
   underlay.setAttribute("aria-hidden", "true");
-  Object.assign(underlay.style, {top: box.top + "px", left: box.left + "px",
-    width: box.width + "px", height: box.height + "px"});
-  page.style.top = -(gesture.backPage?.scroll || 0) + "px";
+  if (sheetPage) {
+    const sheetBox = sheet.getBoundingClientRect();
+    underlay.classList.add("back-swipe-sheet");
+    Object.assign(underlay.style, {top: (box.top - sheetBox.top + sheet.scrollTop - sheet.clientTop) + "px",
+      left: (box.left - sheetBox.left - sheet.clientLeft) + "px", width: box.width + "px", height: box.height + "px"});
+    page.style.top = (sheet.scrollTop - sheetPage.scroll) + "px";
+    page.append(...sheetPage.children.map(cloneBackContent));
+  } else {
+    const headerBottom = document.querySelector(".topbar").getBoundingClientRect().bottom;
+    const top = Math.max(box.top, headerBottom);
+    const viewport = window.visualViewport;
+    const bottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
+    Object.assign(underlay.style, {top: top + "px", left: box.left + "px", width: box.width + "px",
+      height: Math.max(0, bottom - top) + "px"});
+    page.style.top = (headerBottom - top + (previous?.top || 0)) + "px";
+    surface.style.setProperty("--back-swipe-height", Math.max(0, bottom - box.top) + "px");
+  }
   underlay.append(page, shade);
-  view.before(underlay);
-  view.setAttribute("data-chat-swiping", "");
-  Object.assign(gesture, {underlay, page, shade, width: box.width});
+  surface.before(underlay);
+  const log = page.querySelector(".team-chat-log");
+  if (log) log.scrollTop = previous.chatScroll;
+  Object.assign(gesture, {underlay, page, shade});
 }
 
-function chatSwipeFrames(gesture, x) {
+function backSwipeLayers(gesture, x) {
   const remaining = 1 - x / gesture.width;
-  return [
-    {transform: `translate3d(${x}px,0,0)`},
-    {transform: `translate3d(${-28 * remaining}%,0,0)`},
-    {opacity: .32 * remaining},
-  ];
+  const layers = [[gesture.surface, {transform: `translate3d(${x}px,0,0)`}]];
+  if (gesture.underlay) {
+    layers.push([gesture.page, {transform: `translate3d(${-28 * remaining}%,0,0)`}],
+      [gesture.shade, {opacity: .32 * remaining}]);
+  }
+  return layers;
 }
 
-function moveChatSwipe(gesture, x) {
-  const frames = chatSwipeFrames(gesture, x);
-  [view, gesture.page, gesture.shade].forEach((node, index) => Object.assign(node.style, frames[index]));
-}
-
-async function finishChatSwipe(gesture, back = false) {
-  if (!gesture.width && !back) return;
-  chatSwipeSettling = true;
-  const nodes = [view, gesture.page, gesture.shade];
+async function finishBackSwipe(gesture, back = false) {
+  if (!gesture.locked) return;
+  const {surface, previous} = gesture;
+  backSwipeSettling = true;
   try {
-    if (gesture.underlay && !reduceChatMotion.matches && gesture.chat.isConnected) {
+    if (!reduceNavigationMotion.matches && gesture.current()) {
       const end = back ? gesture.width : 0;
-      const from = chatSwipeFrames(gesture, gesture.offset);
-      const to = chatSwipeFrames(gesture, end);
+      const frames = backSwipeLayers(gesture, end);
       const timing = {duration: back ? 250 : 300, easing: "cubic-bezier(.22,.75,.22,1)", fill: "forwards"};
-      const animations = nodes.map((node, index) => node.animate([from[index], to[index]], timing));
+      const animations = backSwipeLayers(gesture, gesture.offset).map(([node, from], index) =>
+        node.animate([from, frames[index][1]], timing));
       await Promise.allSettled(animations.map(animation => animation.finished));
       animations.forEach(animation => animation.cancel());
     }
-    if (back && gesture.chat.isConnected && !sheet.open && !photoViewer.open) {
-      gesture.back.click();
-      if (gesture.backPage) window.scrollTo(0, gesture.backPage.scroll);
-    }
   } finally {
     gesture.underlay?.remove();
-    view.removeAttribute("data-chat-swiping");
-    view.style.removeProperty("transform");
-    chatSwipeSettling = false;
+    surface.removeAttribute("data-back-swiping");
+    surface.style.removeProperty("transform");
+    surface.style.removeProperty("--back-swipe-height");
+    backSwipeSettling = false;
+  }
+  if (back && gesture.current()) {
+    gesture.back();
+    if (previous) window.scrollTo(0, previous.scroll);
   }
 }
 
-document.addEventListener("touchstart", event => {
-  const interrupted = takeChatSwipe();
-  if (interrupted?.locked) void finishChatSwipe(interrupted);
-  if (chatSwipeSettling || event.touches.length !== 1 || $("home").hidden || sheet.open || photoViewer.open
-      || event.target.closest?.("textarea, input, select")) return;
-  const chat = view.querySelector(".team-chat");
-  const back = view.querySelector(".conversation-back");
-  if (!chat || !back) return;
-  const touch = event.touches[0];
-  const backPage = chat.classList.contains("direct-thread") ? directThread?.backPage : teamBackPage;
-  chatBackSwipe = {chat, back, backPage, id: touch.identifier, x: touch.clientX, y: touch.clientY,
-    sample: touch.clientX, time: event.timeStamp, velocity: 0, offset: 0, locked: false};
-  document.addEventListener("touchmove", trackChatSwipe, {passive: false});
-}, {passive: true});
-
-function takeChatSwipe() {
-  const gesture = chatBackSwipe;
-  chatBackSwipe = null;
-  document.removeEventListener("touchmove", trackChatSwipe);
+function takeBackSwipe() {
+  const gesture = backSwipe;
+  backSwipe = null;
+  document.removeEventListener("touchmove", trackBackSwipe);
   return gesture;
 }
 
-function trackChatSwipe(event) {
-  const gesture = chatBackSwipe;
+function trackBackSwipe(event) {
+  const gesture = backSwipe;
   const touch = event.touches[0];
-  if (event.touches.length !== 1 || touch.identifier !== gesture.id || !gesture.chat.isConnected) {
-    void finishChatSwipe(takeChatSwipe());
+  if (event.touches.length !== 1 || touch.identifier !== gesture.id || !gesture.current()) {
+    void finishBackSwipe(takeBackSwipe());
     return;
   }
   const dx = touch.clientX - gesture.x;
   const dy = Math.abs(touch.clientY - gesture.y);
   if (!gesture.locked) {
     if (dx < -10 || (dy > 12 && dy >= dx)) {
-      takeChatSwipe();
+      takeBackSwipe();
       return;
     }
     if (dx < 10 || dx < dy * 1.4) return;
     gesture.locked = true;
-    if (!reduceChatMotion.matches) prepareChatSwipe(gesture);
+    if (!reduceNavigationMotion.matches) prepareBackSwipe(gesture);
   }
   if (event.cancelable) event.preventDefault();
   const elapsed = event.timeStamp - gesture.time;
   if (elapsed > 0) gesture.velocity = (touch.clientX - gesture.sample) / elapsed;
   gesture.sample = touch.clientX;
   gesture.time = event.timeStamp;
-  gesture.offset = Math.max(0, Math.min(gesture.width || view.clientWidth, dx));
-  if (gesture.underlay) moveChatSwipe(gesture, gesture.offset);
+  gesture.offset = Math.max(0, Math.min(gesture.width, dx));
+  if (!reduceNavigationMotion.matches) {
+    for (const [node, frame] of backSwipeLayers(gesture, gesture.offset)) Object.assign(node.style, frame);
+  }
 }
 
-document.addEventListener("touchend", event => {
-  const gesture = takeChatSwipe();
-  if (!gesture?.locked) return;
-  if (event.cancelable) event.preventDefault();
-  const distance = Math.min(128, (gesture.width || view.clientWidth) * .32);
-  const flick = gesture.offset >= 48 && gesture.velocity > .48 && event.timeStamp - gesture.time < 85;
-  void finishChatSwipe(gesture, gesture.offset >= distance || flick);
-}, {passive: false});
-document.addEventListener("touchcancel", () => {
-  const gesture = takeChatSwipe();
-  if (gesture) void finishChatSwipe(gesture);
+document.addEventListener("touchstart", event => {
+  const interrupted = takeBackSwipe();
+  if (interrupted?.locked) void finishBackSwipe(interrupted);
+  const field = event.target.closest?.("input, textarea, select, video");
+  if (backSwipeSettling || event.touches.length !== 1
+      || (field && (field === document.activeElement || field.matches("select, video, input[type=range]")))) return;
+  const target = backSwipeTarget();
+  if (!target || !target.current()) return;
+  const touch = event.touches[0];
+  backSwipe = {...target, id: touch.identifier, x: touch.clientX, y: touch.clientY,
+    width: target.surface.clientWidth, sample: touch.clientX, time: event.timeStamp,
+    velocity: 0, offset: 0, locked: false};
+  document.addEventListener("touchmove", trackBackSwipe, {passive: false});
 }, {passive: true});
 
-function chatHeader({title, subtitle, avatar, backLabel, back, openLabel, open}) {
+document.addEventListener("touchend", event => {
+  const gesture = takeBackSwipe();
+  if (!gesture?.locked) return;
+  if (event.cancelable) event.preventDefault();
+  const distance = Math.min(128, gesture.width * .32);
+  const flick = gesture.offset >= 48 && gesture.velocity > .48 && event.timeStamp - gesture.time < 85;
+  void finishBackSwipe(gesture, gesture.offset >= distance || flick);
+}, {passive: false});
+
+document.addEventListener("touchcancel", () => {
+  const gesture = takeBackSwipe();
+  if (gesture) void finishBackSwipe(gesture);
+}, {passive: true});
+;
+function messageRequest(payload) {
+  return {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)};
+}
+
+function chatHeader({title, subtitle, avatar, backLabel, back, backPage, openLabel, open}) {
   const header = el("header", "conversation-header");
-  header.append(button(backLabel, "round-button conversation-back", back, "chevronBack"));
+  header.append(swipeBackButton(button(backLabel, "round-button conversation-back", back, "chevronBack"), backPage));
   const heading = el("h1", "conversation-heading");
   if (!open) {
     heading.textContent = title;
@@ -1453,6 +1540,7 @@ let teamInfoOpen = false;
 let teamChatScroll = null;
 let teamInviteToken = null;
 let teamBackPage = null;
+let teamInfoBackPage = null;
 const teamMemberPlural = new Intl.PluralRules("ru");
 
 function teamRequest(route, params = {}) {
@@ -1480,6 +1568,7 @@ function clearTeamSelection() {
   teamChatScroll = null;
   teamInviteToken = null;
   teamBackPage = null;
+  teamInfoBackPage = null;
   teamRevision++;
   teamReading = false;
 }
@@ -1489,7 +1578,7 @@ function openTeam(id, origin = "rooms", data, inviteToken = null) {
     clearTeamSelection();
     if ((tab === "rooms" && origin === "rooms")
         || (tab === "meetings" && origin === "messages" && meetingSection === "groups")) {
-      teamBackPage = captureChatBackPage();
+      teamBackPage = captureBackPage();
     }
   }
   teamRoomId = id;
@@ -1782,7 +1871,7 @@ function createTeamWizard() {
     count.value = String(draft.capacity);
     const back = button("← Назад", "text-button picker-back", () => {
       Object.assign(draft, {title: name.value.trim(), capacity: Number(count.value)});
-      chooseFilters();
+      backSheet();
     });
     const create = button("Создать комнату", "primary", async () => {
       Object.assign(draft, {title: name.value.trim(), capacity: Number(count.value)});
@@ -1808,7 +1897,12 @@ function teamChatPreview() {
 }
 
 function showTeamInfo(open) {
-  if (open) teamChatScroll = view.querySelector(".team-chat-log").scrollTop;
+  if (open) {
+    teamChatScroll = view.querySelector(".team-chat-log").scrollTop;
+    teamInfoBackPage = captureBackPage();
+  } else {
+    teamInfoBackPage = null;
+  }
   teamInfoOpen = open;
   drawTeams();
   if (open) window.scrollTo(0, 0);
@@ -1819,16 +1913,18 @@ function renderTeamDetail(area) {
   const backLabel = teamOrigin === "messages" ? "К сообщениям" : "К командам";
   const back = () => openTeamList();
   const room = teamRoom || teamChatPreview();
+  const infoHeader = () => chatHeader({title: "О команде", backLabel: "К переписке",
+    backPage: teamInfoBackPage, back: () => showTeamInfo(false)});
   if (!teamRoom && (teamInfoOpen || !hasTeamChat(room))) {
-    area.append(chatHeader({title: "Команда", backLabel, back}));
+    area.append(teamInfoOpen ? infoHeader() : chatHeader({title: "Команда", backLabel, back, backPage: teamBackPage}));
     area.append(el("p", "sheet-caption", teamError || "Загружаем комнату…"));
     if (teamError) area.append(button("Повторить", "choice", refreshTeams));
     return;
   }
   if (teamInfoOpen || !hasTeamChat(room)) {
     const header = hasTeamChat(room)
-      ? chatHeader({title: "О команде", backLabel: "К переписке", back: () => showTeamInfo(false)})
-      : chatHeader({title: "О команде", backLabel, back});
+      ? infoHeader()
+      : chatHeader({title: "О команде", backLabel, back, backPage: teamBackPage});
     const info = el("section", "team-info");
     info.dataset.team = room.id;
     area.append(header, info);
@@ -1836,7 +1932,7 @@ function renderTeamDetail(area) {
     return;
   }
   const subtitle = teamChatSubtitle(room);
-  area.append(chatHeader({title: room.title, subtitle, avatar: groupAvatar(), backLabel, back,
+  area.append(chatHeader({title: room.title, subtitle, avatar: groupAvatar(), backLabel, back, backPage: teamBackPage,
     openLabel: "Открыть информацию о команде · " + room.title, open: () => showTeamInfo(true)}));
   const chat = el("section", "team-chat");
   chat.dataset.team = room.id;
@@ -1972,7 +2068,7 @@ function showTeamInviteFriends(room) {
   const members = new Set([...room.members, ...(room.reserved_places || [])].map(member => member.public_id));
   const eligible = (home.friends || []).filter(person => !members.has(person.public_id)
     && (!room.level || room.level === person.level));
-  const back = button("← Назад", "text-button picker-back", () => showTeamInviteOptions(room));
+  const back = button("← Назад", "text-button picker-back", backSheet);
   const list = el("div", "friends-list");
   for (const person of eligible) {
     const row = button("", "friend-row", async () => {
@@ -2097,7 +2193,7 @@ function openDirectChat(person) {
   meetingSection = "matches";
   if (tab !== "meetings") void openTab("meetings", undefined, "matches");
   directThread = {person, draft: {text: ""}, data: null, reading: false, error: "",
-    profileOpen: false, scrollPosition: null, backPage: captureChatBackPage()};
+    profileOpen: false, scrollPosition: null, backPage: captureBackPage()};
   renderHome({scroll: true});
   void refreshDirectChat();
 }
@@ -2108,8 +2204,9 @@ function renderDirectChat() {
   if (thread.profileOpen) {
     const profile = el("section", "conversation-profile");
     profile.append(portrait(person), details(person, profileMenuButton(person)), friendButton(person));
-    view.append(chatHeader({title: "Профиль собеседника", backLabel: "К переписке", back: () => {
+    view.append(chatHeader({title: "Профиль собеседника", backLabel: "К переписке", backPage: thread.profileBackPage, back: () => {
       thread.profileOpen = false;
+      thread.profileBackPage = null;
       renderHome();
       thread.scrollPosition = null;
       void markDirectRead(thread);
@@ -2117,8 +2214,9 @@ function renderDirectChat() {
     return;
   }
   view.append(chatHeader({title: person.name, subtitle: "Профиль райдера", avatar: portrait(person, true),
-    backLabel: "К сообщениям", back: () => openTab("meetings", undefined, "matches"),
+    backLabel: "К сообщениям", backPage: thread.backPage, back: () => openTab("meetings", undefined, "matches"),
     openLabel: "Открыть профиль · " + person.name, open: () => {
+      thread.profileBackPage = captureBackPage();
       thread.profileOpen = true;
       thread.scrollPosition = view.querySelector(".team-chat-log").scrollTop;
       renderHome({scroll: true});
@@ -2243,6 +2341,8 @@ let home;
 let tab = "dashboard";
 let meetingSection = "matches";
 let selectedHistory = null;
+let historyBackPage = null;
+let dashboardBackPage = null;
 let preview;
 let loading = false;
 let pendingSearch = false;
@@ -2265,6 +2365,7 @@ const portraitObserver = typeof IntersectionObserver === "function" ? new Inters
 const view = $("view");
 const actions = $("actions");
 const sheet = $("sheet");
+const sheetPages = [];
 
 const paths = {
   pin: "M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
@@ -2691,10 +2792,27 @@ function portrait(person, small = false, previewOnly = false) {
 }
 
 function showSheet(title, ...children) {
-  $("sheet-title").textContent = title;
-  $("sheet-body").replaceChildren(...children);
+  const heading = $("sheet-title");
+  const body = $("sheet-body");
+  if (sheet.open) {
+    sheetPages.push({title: heading.textContent, children: [...body.children], scroll: sheet.scrollTop});
+  } else {
+    sheetPages.length = 0;
+  }
+  heading.textContent = title;
+  body.replaceChildren(...children);
   if (!sheet.open) sheet.showModal();
   sheet.scrollTop = 0;
+}
+
+function backSheet() {
+  const previous = sheetPages.pop();
+  if (!previous) return sheet.close();
+  $("sheet-title").textContent = previous.title;
+  $("sheet-body").replaceChildren(...previous.children);
+  sheet.scrollTop = previous.scroll;
+  $("close-sheet").focus({preventScroll: true});
+  updateActionControls();
 }
 
 function showNote(person) {
@@ -2925,10 +3043,12 @@ function renderReactionHistory() {
   ];
   const current = history.find(person => person.public_id === selectedHistory);
   if (current) {
-    view.append(button("← К истории", "choice rejected-back", () => {
+    const back = button("← К истории", "choice rejected-back", () => {
       selectedHistory = null;
+      historyBackPage = null;
       renderHome();
-    }), portrait(current), details(current, profileMenuButton(current)));
+    });
+    view.append(swipeBackButton(back, historyBackPage), portrait(current), details(current, profileMenuButton(current)));
     if (current.search_blocker) view.append(el("p", "profile-status", current.search_blocker));
     return;
   }
@@ -2939,6 +3059,7 @@ function renderReactionHistory() {
   for (const person of history) {
     const row = el("div", "meeting-row history-row has-remove");
     const open = person.age ? button("", "meeting-link rejected-open", () => {
+      historyBackPage = captureBackPage();
       selectedHistory = person.public_id;
       renderHome({scroll: true});
     }) : el("div", "meeting-link");
@@ -2970,6 +3091,7 @@ function renderMeetings() {
     const filter = button(title, "choice", () => {
       meetingSection = key;
       selectedHistory = null;
+      historyBackPage = null;
       renderHome({scroll: true});
     });
     filter.setAttribute("aria-pressed", String(key === meetingSection));
@@ -3164,13 +3286,20 @@ async function openTab(destination, data, section) {
     updateHome(data);
   }
   if (!home?.registered) return swapScreen("welcome");
+  if (tab === "dashboard" && !$("home").hidden && ["profile", "rooms"].includes(destination)) {
+    dashboardBackPage = captureBackPage();
+  } else if (!["profile", "rooms"].includes(destination)) {
+    dashboardBackPage = null;
+  }
   step = 0;
+  registrationBackPages.length = 0;
   directThread = null;
   if (tab === "rooms" && destination !== "rooms") clearTeamSelection();
   telegram?.BackButton?.hide();
   if (destination === "meetings" && (section || tab !== "meetings")) {
     meetingSection = section || "matches";
     selectedHistory = null;
+    historyBackPage = null;
   }
   tab = destination;
   if ($("home").hidden) swapScreen("home");
@@ -3297,6 +3426,9 @@ async function editOwn() {
 }
 
 $("close-sheet").onclick = () => sheet.close();
+sheet.addEventListener("close", () => {
+  if (!sheet.open) sheetPages.length = 0;
+});
 sheet.onclick = event => { if (event.target === sheet) sheet.close(); };
 document.querySelectorAll("[data-tab]").forEach(node => {
   node.onclick = () => openTab(node.dataset.tab);

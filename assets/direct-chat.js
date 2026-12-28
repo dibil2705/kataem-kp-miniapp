@@ -5,7 +5,7 @@ function openDirectChat(person) {
   meetingSection = "matches";
   if (tab !== "meetings") void openTab("meetings", undefined, "matches");
   directThread = {person, draft: {text: ""}, data: null, reading: false, error: "",
-    profileOpen: false, scrollPosition: null, backPage: captureChatBackPage()};
+    profileOpen: false, scrollPosition: null, backPage: captureBackPage()};
   renderHome({scroll: true});
   void refreshDirectChat();
 }
@@ -16,8 +16,9 @@ function renderDirectChat() {
   if (thread.profileOpen) {
     const profile = el("section", "conversation-profile");
     profile.append(portrait(person), details(person, profileMenuButton(person)), friendButton(person));
-    view.append(chatHeader({title: "Профиль собеседника", backLabel: "К переписке", back: () => {
+    view.append(chatHeader({title: "Профиль собеседника", backLabel: "К переписке", backPage: thread.profileBackPage, back: () => {
       thread.profileOpen = false;
+      thread.profileBackPage = null;
       renderHome();
       thread.scrollPosition = null;
       void markDirectRead(thread);
@@ -25,8 +26,9 @@ function renderDirectChat() {
     return;
   }
   view.append(chatHeader({title: person.name, subtitle: "Профиль райдера", avatar: portrait(person, true),
-    backLabel: "К сообщениям", back: () => openTab("meetings", undefined, "matches"),
+    backLabel: "К сообщениям", backPage: thread.backPage, back: () => openTab("meetings", undefined, "matches"),
     openLabel: "Открыть профиль · " + person.name, open: () => {
+      thread.profileBackPage = captureBackPage();
       thread.profileOpen = true;
       thread.scrollPosition = view.querySelector(".team-chat-log").scrollTop;
       renderHome({scroll: true});

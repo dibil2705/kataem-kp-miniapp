@@ -887,7 +887,7 @@ button.meeting-link { border: 0; padding: 0; background: transparent; color: inh
   height: max(0px, calc(min(100dvh, var(--chat-viewport-height, 100dvh)) - var(--header-height)));
   padding-bottom: max(0px, calc(var(--nav-height) - var(--chat-viewport-loss, 0px)));
 }
-#view:has(.team-chat), .team-content:has(.team-chat), .team-chat {
+#view:has(.team-chat), .back-swipe-chat, .team-content:has(.team-chat), .team-chat {
   display: flex;
   flex-direction: column;
 }
@@ -1007,21 +1007,31 @@ button.meeting-link { border: 0; padding: 0; background: transparent; color: inh
 .team-compose .round-button { height: 44px; width: 44px; }
 .team-compose .round-button:disabled { opacity: .42; }
 
-.chat-back-underlay {
+.back-swipe-underlay {
   position: fixed;
   z-index: 1;
   overflow: hidden;
   pointer-events: none;
   background: var(--background);
 }
-.chat-back-page, .chat-back-shade { position: absolute; inset: 0; }
-.chat-back-page { bottom: auto; padding-inline: var(--gutter); }
-.chat-back-shade { background: #000; }
-#view[data-chat-swiping] {
+.back-swipe-page, .back-swipe-shade { position: absolute; inset: 0; }
+.back-swipe-page { bottom: auto; }
+.back-swipe-view { padding-inline: var(--gutter); }
+.back-swipe-shade { background: #000; }
+.back-swipe-sheet { position: absolute; z-index: 0; background: #101010; }
+.back-swipe-sheet .back-swipe-page { display: grid; gap: 10px; }
+#sheet-body[data-back-swiping] { position: relative; z-index: 1; background: #101010; }
+[data-back-swiping] {
+  will-change: transform;
+}
+:is(#view, #registration)[data-back-swiping] {
   z-index: 2;
   background: var(--background);
   box-shadow: -8px 0 24px #0005;
-  will-change: transform;
+}
+:is(#view, #registration)[data-back-swiping]:not(:has(.team-chat)) {
+  position: relative;
+  min-height: var(--back-swipe-height);
 }
 
 button.group-dialog {
@@ -1055,7 +1065,7 @@ button.group-dialog {
   border-bottom: 1px solid #29292e;
   background: #101012;
 }
-#view:has(.team-chat) .conversation-header { position: static; flex: none; }
+:is(#view:has(.team-chat), .back-swipe-chat) .conversation-header { position: static; flex: none; }
 .conversation-back.round-button { width: 43px; height: 43px; flex: none; }
 #home .conversation-back svg { width: 22px; height: 22px; stroke-width: 2.3; }
 .conversation-heading {

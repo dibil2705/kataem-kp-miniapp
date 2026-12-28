@@ -2,6 +2,8 @@ let home;
 let tab = "dashboard";
 let meetingSection = "matches";
 let selectedHistory = null;
+let historyBackPage = null;
+let dashboardBackPage = null;
 let preview;
 let loading = false;
 let pendingSearch = false;
@@ -24,6 +26,7 @@ const portraitObserver = typeof IntersectionObserver === "function" ? new Inters
 const view = $("view");
 const actions = $("actions");
 const sheet = $("sheet");
+const sheetPages = [];
 
 const paths = {
   pin: "M20 10c0 5-8 12-8 12S4 15 4 10a8 8 0 1 1 16 0M15 10a3 3 0 1 1-6 0 3 3 0 1 1 6 0",
@@ -450,10 +453,27 @@ function portrait(person, small = false, previewOnly = false) {
 }
 
 function showSheet(title, ...children) {
-  $("sheet-title").textContent = title;
-  $("sheet-body").replaceChildren(...children);
+  const heading = $("sheet-title");
+  const body = $("sheet-body");
+  if (sheet.open) {
+    sheetPages.push({title: heading.textContent, children: [...body.children], scroll: sheet.scrollTop});
+  } else {
+    sheetPages.length = 0;
+  }
+  heading.textContent = title;
+  body.replaceChildren(...children);
   if (!sheet.open) sheet.showModal();
   sheet.scrollTop = 0;
+}
+
+function backSheet() {
+  const previous = sheetPages.pop();
+  if (!previous) return sheet.close();
+  $("sheet-title").textContent = previous.title;
+  $("sheet-body").replaceChildren(...previous.children);
+  sheet.scrollTop = previous.scroll;
+  $("close-sheet").focus({preventScroll: true});
+  updateActionControls();
 }
 
 function showNote(person) {
@@ -684,10 +704,12 @@ function renderReactionHistory() {
   ];
   const current = history.find(person => person.public_id === selectedHistory);
   if (current) {
-    view.append(button("← К истории", "choice rejected-back", () => {
+    const back = button("← К истории", "choice rejected-back", () => {
       selectedHistory = null;
+      historyBackPage = null;
       renderHome();
-    }), portrait(current), details(current, profileMenuButton(current)));
+    });
+    view.append(swipeBackButton(back, historyBackPage), portrait(current), details(current, profileMenuButton(current)));
     if (current.search_blocker) view.append(el("p", "profile-status", current.search_blocker));
     return;
   }
@@ -698,6 +720,7 @@ function renderReactionHistory() {
   for (const person of history) {
     const row = el("div", "meeting-row history-row has-remove");
     const open = person.age ? button("", "meeting-link rejected-open", () => {
+      historyBackPage = captureBackPage();
       selectedHistory = person.public_id;
       renderHome({scroll: true});
     }) : el("div", "meeting-link");
@@ -729,6 +752,7 @@ function renderMeetings() {
     const filter = button(title, "choice", () => {
       meetingSection = key;
       selectedHistory = null;
+      historyBackPage = null;
       renderHome({scroll: true});
     });
     filter.setAttribute("aria-pressed", String(key === meetingSection));
@@ -923,13 +947,20 @@ async function openTab(destination, data, section) {
     updateHome(data);
   }
   if (!home?.registered) return swapScreen("welcome");
+  if (tab === "dashboard" && !$("home").hidden && ["profile", "rooms"].includes(destination)) {
+    dashboardBackPage = captureBackPage();
+  } else if (!["profile", "rooms"].includes(destination)) {
+    dashboardBackPage = null;
+  }
   step = 0;
+  registrationBackPages.length = 0;
   directThread = null;
   if (tab === "rooms" && destination !== "rooms") clearTeamSelection();
   telegram?.BackButton?.hide();
   if (destination === "meetings" && (section || tab !== "meetings")) {
     meetingSection = section || "matches";
     selectedHistory = null;
+    historyBackPage = null;
   }
   tab = destination;
   if ($("home").hidden) swapScreen("home");
@@ -1056,6 +1087,9 @@ async function editOwn() {
 }
 
 $("close-sheet").onclick = () => sheet.close();
+sheet.addEventListener("close", () => {
+  if (!sheet.open) sheetPages.length = 0;
+});
 sheet.onclick = event => { if (event.target === sheet) sheet.close(); };
 document.querySelectorAll("[data-tab]").forEach(node => {
   node.onclick = () => openTab(node.dataset.tab);

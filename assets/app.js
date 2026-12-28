@@ -9,6 +9,7 @@ const primaryApiBase = window.MINI_APP_API_BASE || "";
 let fallbackApiBase = window.MINI_APP_API_FALLBACK || "";
 let activeApiBase = primaryApiBase;
 let step = 0;
+const registrationBackPages = [];
 let seasonSelected = false;
 let media = null;
 let mediaUrl = null;
@@ -181,8 +182,15 @@ function swapScreen(screen) {
 
 function showStep(value) {
   if (submitting) return;
+  if (step === 0 && value > 0) {
+    registrationBackPages.length = 0;
+    registrationBackPages[1] = captureBackPage(editing ? $("view") : $("welcome"));
+  } else if (value === step + 1) {
+    registrationBackPages[value] = captureBackPage($("registration"));
+  }
   if (value === 0) {
     step = 0;
+    registrationBackPages.length = 0;
     telegram?.BackButton?.hide();
     if (editing) {
       editing = false;
