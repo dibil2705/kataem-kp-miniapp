@@ -996,40 +996,142 @@ function messageRequest(payload) {
 }
 
 let chatBackSwipe = null;
+let chatSwipeSettling = false;
+const reduceChatMotion = matchMedia("(prefers-reduced-motion: reduce)");
+
+function captureChatBackPage() {
+  const content = view.cloneNode(true);
+  content.removeAttribute("id");
+  content.querySelectorAll("[id]").forEach(node => node.removeAttribute("id"));
+  content.className = "chat-back-page";
+  return {content, scroll: window.scrollY};
+}
+
+function prepareChatSwipe(gesture) {
+  const box = view.getBoundingClientRect();
+  const top = document.querySelector(".topbar").getBoundingClientRect().bottom;
+  const viewport = window.visualViewport;
+  const bottom = viewport ? viewport.offsetTop + viewport.height : window.innerHeight;
+  const composer = gesture.chat.querySelector(".team-compose").getBoundingClientRect();
+  const underlay = el("div", "chat-back-underlay");
+  const page = gesture.backPage?.content.cloneNode(true) || el("div", "chat-back-page");
+  const shade = el("div", "chat-back-shade");
+  underlay.inert = true;
+  underlay.setAttribute("aria-hidden", "true");
+  Object.assign(underlay.style, {top: top + "px", left: box.left + "px",
+    width: box.width + "px", height: Math.max(0, bottom - top) + "px"});
+  page.style.top = -(gesture.backPage?.scroll || 0) + "px";
+  underlay.append(page, shade);
+  view.before(underlay);
+  view.style.setProperty("--chat-swipe-height", Math.max(0, bottom - box.top) + "px");
+  view.style.setProperty("--chat-swipe-input-top", (composer.top - box.top) + "px");
+  view.setAttribute("data-chat-swiping", "");
+  Object.assign(gesture, {underlay, page, shade, width: box.width});
+}
+
+function chatSwipeFrames(gesture, x) {
+  const remaining = 1 - x / gesture.width;
+  return [
+    {transform: `translate3d(${x}px,0,0)`},
+    {transform: `translate3d(${-28 * remaining}%,0,0)`},
+    {opacity: .32 * remaining},
+  ];
+}
+
+function moveChatSwipe(gesture, x) {
+  const frames = chatSwipeFrames(gesture, x);
+  [view, gesture.page, gesture.shade].forEach((node, index) => Object.assign(node.style, frames[index]));
+}
+
+async function finishChatSwipe(gesture, back = false) {
+  if (!gesture.width && !back) return;
+  chatSwipeSettling = true;
+  const nodes = [view, gesture.page, gesture.shade];
+  try {
+    if (gesture.underlay && !reduceChatMotion.matches && gesture.chat.isConnected) {
+      const end = back ? gesture.width : 0;
+      const from = chatSwipeFrames(gesture, gesture.offset);
+      const to = chatSwipeFrames(gesture, end);
+      const timing = {duration: back ? 250 : 300, easing: "cubic-bezier(.22,.75,.22,1)", fill: "forwards"};
+      const animations = nodes.map((node, index) => node.animate([from[index], to[index]], timing));
+      await Promise.allSettled(animations.map(animation => animation.finished));
+      animations.forEach(animation => animation.cancel());
+    }
+    if (back && gesture.chat.isConnected && !sheet.open && !photoViewer.open) {
+      gesture.back.click();
+      if (gesture.backPage) window.scrollTo(0, gesture.backPage.scroll);
+    }
+  } finally {
+    gesture.underlay?.remove();
+    view.removeAttribute("data-chat-swiping");
+    for (const property of ["transform", "--chat-swipe-height", "--chat-swipe-input-top"]) {
+      view.style.removeProperty(property);
+    }
+    chatSwipeSettling = false;
+  }
+}
+
 document.addEventListener("touchstart", event => {
-  chatBackSwipe = null;
-  if (event.touches.length !== 1 || sheet.open || photoViewer.open
+  const interrupted = takeChatSwipe();
+  if (interrupted?.locked) void finishChatSwipe(interrupted);
+  if (chatSwipeSettling || event.touches.length !== 1 || $("home").hidden || sheet.open || photoViewer.open
       || event.target.closest?.("textarea, input, select")) return;
   const chat = view.querySelector(".team-chat");
   const back = view.querySelector(".conversation-back");
   if (!chat || !back) return;
   const touch = event.touches[0];
-  chatBackSwipe = {chat, back, id: touch.identifier, x: touch.clientX, y: touch.clientY};
+  const backPage = chat.classList.contains("direct-thread") ? directThread?.backPage : teamBackPage;
+  chatBackSwipe = {chat, back, backPage, id: touch.identifier, x: touch.clientX, y: touch.clientY,
+    sample: touch.clientX, time: event.timeStamp, velocity: 0, offset: 0, locked: false};
+  document.addEventListener("touchmove", trackChatSwipe, {passive: false});
 }, {passive: true});
-document.addEventListener("touchmove", event => {
-  if (!chatBackSwipe) return;
-  const touch = event.touches[0];
-  if (event.touches.length !== 1 || touch.identifier !== chatBackSwipe.id) {
-    chatBackSwipe = null;
-    return;
-  }
-  const dx = touch.clientX - chatBackSwipe.x;
-  const dy = Math.abs(touch.clientY - chatBackSwipe.y);
-  if (dx < -14 || (dy > 16 && dy >= dx)) chatBackSwipe = null;
-}, {passive: true});
-document.addEventListener("touchend", event => {
+
+function takeChatSwipe() {
   const gesture = chatBackSwipe;
   chatBackSwipe = null;
-  if (!gesture || !gesture.chat.isConnected || sheet.open || photoViewer.open) return;
-  const touch = Array.from(event.changedTouches).find(item => item.identifier === gesture.id);
-  if (!touch) return;
+  document.removeEventListener("touchmove", trackChatSwipe);
+  return gesture;
+}
+
+function trackChatSwipe(event) {
+  const gesture = chatBackSwipe;
+  const touch = event.touches[0];
+  if (event.touches.length !== 1 || touch.identifier !== gesture.id || !gesture.chat.isConnected) {
+    void finishChatSwipe(takeChatSwipe());
+    return;
+  }
   const dx = touch.clientX - gesture.x;
   const dy = Math.abs(touch.clientY - gesture.y);
-  if (dx < 65 || dx < dy * 1.5) return;
+  if (!gesture.locked) {
+    if (dx < -10 || (dy > 12 && dy >= dx)) {
+      takeChatSwipe();
+      return;
+    }
+    if (dx < 10 || dx < dy * 1.4) return;
+    gesture.locked = true;
+    if (!reduceChatMotion.matches) prepareChatSwipe(gesture);
+  }
   if (event.cancelable) event.preventDefault();
-  gesture.back.click();
+  const elapsed = event.timeStamp - gesture.time;
+  if (elapsed > 0) gesture.velocity = (touch.clientX - gesture.sample) / elapsed;
+  gesture.sample = touch.clientX;
+  gesture.time = event.timeStamp;
+  gesture.offset = Math.max(0, Math.min(gesture.width || view.clientWidth, dx));
+  if (gesture.underlay) moveChatSwipe(gesture, gesture.offset);
+}
+
+document.addEventListener("touchend", event => {
+  const gesture = takeChatSwipe();
+  if (!gesture?.locked) return;
+  if (event.cancelable) event.preventDefault();
+  const distance = Math.min(128, (gesture.width || view.clientWidth) * .32);
+  const flick = gesture.offset >= 48 && gesture.velocity > .48 && event.timeStamp - gesture.time < 85;
+  void finishChatSwipe(gesture, gesture.offset >= distance || flick);
 }, {passive: false});
-document.addEventListener("touchcancel", () => { chatBackSwipe = null; }, {passive: true});
+document.addEventListener("touchcancel", () => {
+  const gesture = takeChatSwipe();
+  if (gesture) void finishChatSwipe(gesture);
+}, {passive: true});
 
 function chatHeader({title, subtitle, avatar, backLabel, back, openLabel, open}) {
   const header = el("header", "conversation-header");
@@ -1130,7 +1232,11 @@ async function sendQueuedMessages(outbox) {
   }
 }
 
-function messageComposer(label, draft, outbox, {apply, redraw}) {
+function updateComposerSend(form, ready) {
+  form.querySelector("button").disabled = !ready || !form.querySelector("textarea").value.trim();
+}
+
+function messageComposer(label, draft, outbox, {ready, apply, redraw}) {
   Object.assign(outbox, {apply, redraw});
   const form = el("form", "team-compose");
   const input = el("textarea", "");
@@ -1141,18 +1247,17 @@ function messageComposer(label, draft, outbox, {apply, redraw}) {
   input.value = draft.text;
   const send = button("Отправить", "round-button", null, "send");
   send.type = "submit";
-  send.disabled = !input.value.trim();
   send.onpointerdown = event => {
     if (document.activeElement === input) event.preventDefault();
   };
   input.oninput = () => {
     draft.text = input.value;
-    send.disabled = !input.value.trim();
+    updateComposerSend(form, ready());
   };
   form.onsubmit = event => {
     event.preventDefault();
     const text = draft.text.trim();
-    if (!text) return;
+    if (!ready() || !text) return;
     const key = window.crypto.randomUUID?.() || `msg-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const message = {id: key, client_key: key, body: text, self: true, sent_at: new Date().toISOString()};
     draft.text = input.value = "";
@@ -1161,28 +1266,34 @@ function messageComposer(label, draft, outbox, {apply, redraw}) {
     queueChatMessage(outbox, message);
   };
   form.append(input, send);
+  updateComposerSend(form, ready());
   return form;
 }
 
 let restingChatHeight = window.visualViewport?.height || window.innerHeight;
 let chatKeyboard = false;
+let chatKeyboardScroll;
 
 function syncChatViewport() {
   const homeScreen = $("home");
   const viewport = window.visualViewport;
   const height = viewport?.height || window.innerHeight;
-  const composer = document.activeElement?.closest(".team-compose");
-  if (!composer && !chatKeyboard) restingChatHeight = height;
-  const inset = Math.max(0, window.innerHeight - height - (viewport?.offsetTop || 0));
-  const keyboard = Boolean(composer && (inset > 80 || restingChatHeight - height > 80));
+  const bottom = height + (viewport?.offsetTop || 0);
+  const focused = document.activeElement?.closest(".team-compose");
+  const composer = focused || (chatKeyboard && homeScreen.querySelector(".team-compose"));
+  if (!composer) restingChatHeight = height;
+  const inset = composer ? Math.max(0, window.innerHeight - bottom) : 0;
+  const shrink = composer ? Math.max(inset, restingChatHeight - bottom) : 0;
+  const keyboard = shrink > 1;
   homeScreen.toggleAttribute("data-chat-keyboard", keyboard);
-  homeScreen.style.setProperty("--chat-keyboard-inset", keyboard ? Math.round(inset) + "px" : "0px");
-  if (composer && keyboard !== chatKeyboard) {
-    requestAnimationFrame(() => {
-      const log = composer.closest(".team-chat")?.querySelector(".team-chat-log");
-      if (!log || !composer.contains(document.activeElement)) return;
-      scrollChatToLatest(log);
-    });
+  homeScreen.style.setProperty("--chat-keyboard-inset", Math.round(inset) + "px");
+  homeScreen.style.setProperty("--chat-layout-shrink", Math.round(shrink - inset) + "px");
+  if (focused && keyboard) {
+    clearTimeout(chatKeyboardScroll);
+    chatKeyboardScroll = setTimeout(() => {
+      const log = focused.closest(".team-chat")?.querySelector(".team-chat-log");
+      if (log && focused.contains(document.activeElement)) scrollChatToLatest(log);
+    }, 100);
   }
   chatKeyboard = keyboard;
 }
@@ -1192,6 +1303,7 @@ document.addEventListener("focusout", () => requestAnimationFrame(syncChatViewpo
 window.addEventListener("resize", syncChatViewport);
 window.visualViewport?.addEventListener("resize", syncChatViewport);
 window.visualViewport?.addEventListener("scroll", syncChatViewport);
+telegram?.onEvent?.("viewportChanged", syncChatViewport);
 
 let keyboardSwipe = null;
 document.addEventListener("touchstart", event => {
@@ -1297,6 +1409,7 @@ let teamReadAttempt = null;
 let teamInfoOpen = false;
 let teamChatScroll = null;
 let teamInviteToken = null;
+let teamBackPage = null;
 const teamMemberPlural = new Intl.PluralRules("ru");
 
 function teamRequest(route, params = {}) {
@@ -1323,12 +1436,19 @@ function clearTeamSelection() {
   teamInfoOpen = false;
   teamChatScroll = null;
   teamInviteToken = null;
+  teamBackPage = null;
   teamRevision++;
   teamReading = false;
 }
 
 function openTeam(id, origin = "rooms", data, inviteToken = null) {
-  if (teamRoomId !== id) clearTeamSelection();
+  if (teamRoomId !== id) {
+    clearTeamSelection();
+    if ((tab === "rooms" && origin === "rooms")
+        || (tab === "meetings" && origin === "messages" && meetingSection === "groups")) {
+      teamBackPage = captureChatBackPage();
+    }
+  }
   teamRoomId = id;
   teamOrigin = origin;
   teamInviteToken = inviteToken;
@@ -1482,9 +1602,10 @@ function teamLevelSelect(value, anyLabel) {
 function drawTeams() {
   const area = $("team-content");
   if (!area) return;
-  const canChat = hasTeamChat(teamRoom);
+  const room = teamRoom || teamChatPreview();
+  const canChat = hasTeamChat(room);
   if (canChat && !teamInfoOpen && area.querySelector(".team-chat")?.dataset.team === teamRoomId) {
-    updateTeamChat(area, teamRoom);
+    updateTeamChat(area, room);
     return;
   }
   const info = area.querySelector(".team-info");
@@ -1637,6 +1758,12 @@ function hasTeamChat(room) {
   return Boolean(room?.joined && room.state !== "closed");
 }
 
+function teamChatPreview() {
+  if (!teamRoomId || teamInviteToken) return null;
+  return home.group_dialogs?.find(room => room.id === teamRoomId)
+    || teamList?.mine.find(room => room.id === teamRoomId);
+}
+
 function showTeamInfo(open) {
   if (open) teamChatScroll = window.scrollY;
   teamInfoOpen = open;
@@ -1648,13 +1775,13 @@ function showTeamInfo(open) {
 function renderTeamDetail(area) {
   const backLabel = teamOrigin === "messages" ? "К сообщениям" : "К командам";
   const back = () => openTeamList();
-  if (!teamRoom) {
+  const room = teamRoom || teamChatPreview();
+  if (!teamRoom && (teamInfoOpen || !hasTeamChat(room))) {
     area.append(chatHeader({title: "Команда", backLabel, back}));
     area.append(el("p", "sheet-caption", teamError || "Загружаем комнату…"));
     if (teamError) area.append(button("Повторить", "choice", refreshTeams));
     return;
   }
-  const room = teamRoom;
   if (teamInfoOpen || !hasTeamChat(room)) {
     const header = hasTeamChat(room)
       ? chatHeader({title: "О команде", backLabel: "К переписке", back: () => showTeamInfo(false)})
@@ -1678,6 +1805,7 @@ function renderTeamDetail(area) {
   const outbox = chatOutbox(`teams/${room.id}/message`);
   chat.append(status, el("div", "team-tip-area"), log,
     messageComposer("Сообщение команде", teamDraft, outbox, {
+      ready: () => teamRoom?.id === room.id && hasTeamChat(teamRoom),
       apply(data) {
         if (!isCurrent() || teamWriting) return;
         teamRoom = data.message
@@ -1876,8 +2004,11 @@ function updateTeamChat(area, room) {
   const label = teamChatSubtitle(room);
   if (subtitle.textContent !== label) subtitle.textContent = label;
   const status = area.querySelector(".team-chat-status");
-  status.hidden = !teamError;
-  status.textContent = teamError;
+  const ready = Boolean(teamRoom);
+  status.textContent = teamError || (ready ? "" : "Загружаем чат…");
+  status.hidden = !status.textContent;
+  updateComposerSend(chat.querySelector("form"), ready);
+  if (!ready) return;
   const tip = area.querySelector(".team-tip-area");
   if (room.travel_tip && !tip.childElementCount) {
     const box = el("aside", "team-travel-tip");
@@ -1923,7 +2054,7 @@ function openDirectChat(person) {
   meetingSection = "matches";
   if (tab !== "meetings") void openTab("meetings", undefined, "matches");
   directThread = {person, draft: {text: ""}, data: null, reading: false, error: "",
-    profileOpen: false, scrollPosition: null};
+    profileOpen: false, scrollPosition: null, backPage: captureChatBackPage()};
   renderHome({scroll: true});
   void refreshDirectChat();
 }
@@ -1957,6 +2088,7 @@ function renderDirectChat() {
   const outbox = chatOutbox(directRoute(thread, "/message"));
   const isCurrent = () => directThread?.person.public_id === person.public_id;
   const form = messageComposer("Сообщение", thread.draft, outbox, {
+    ready: () => Boolean(directThread?.data),
     apply(data) {
       if (!isCurrent()) return;
       const previous = directThread.data;
@@ -2000,7 +2132,7 @@ function updateDirectChat() {
   const status = chat.querySelector(".direct-status");
   status.textContent = thread.error || (thread.data ? "" : "Загружаем чат…");
   status.hidden = !status.textContent;
-  chat.querySelector("form").hidden = !thread.data;
+  updateComposerSend(chat.querySelector("form"), Boolean(thread.data));
   if (!thread.data) return;
   renderChatMessages(chat.querySelector(".team-chat-log"), thread.data.messages,
     "Договоритесь, когда покатаетесь вместе.",

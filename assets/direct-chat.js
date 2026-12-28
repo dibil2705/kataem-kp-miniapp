@@ -5,7 +5,7 @@ function openDirectChat(person) {
   meetingSection = "matches";
   if (tab !== "meetings") void openTab("meetings", undefined, "matches");
   directThread = {person, draft: {text: ""}, data: null, reading: false, error: "",
-    profileOpen: false, scrollPosition: null};
+    profileOpen: false, scrollPosition: null, backPage: captureChatBackPage()};
   renderHome({scroll: true});
   void refreshDirectChat();
 }
@@ -39,6 +39,7 @@ function renderDirectChat() {
   const outbox = chatOutbox(directRoute(thread, "/message"));
   const isCurrent = () => directThread?.person.public_id === person.public_id;
   const form = messageComposer("Сообщение", thread.draft, outbox, {
+    ready: () => Boolean(directThread?.data),
     apply(data) {
       if (!isCurrent()) return;
       const previous = directThread.data;
@@ -82,7 +83,7 @@ function updateDirectChat() {
   const status = chat.querySelector(".direct-status");
   status.textContent = thread.error || (thread.data ? "" : "Загружаем чат…");
   status.hidden = !status.textContent;
-  chat.querySelector("form").hidden = !thread.data;
+  updateComposerSend(chat.querySelector("form"), Boolean(thread.data));
   if (!thread.data) return;
   renderChatMessages(chat.querySelector(".team-chat-log"), thread.data.messages,
     "Договоритесь, когда покатаетесь вместе.",

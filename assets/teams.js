@@ -13,6 +13,7 @@ let teamReadAttempt = null;
 let teamInfoOpen = false;
 let teamChatScroll = null;
 let teamInviteToken = null;
+let teamBackPage = null;
 const teamMemberPlural = new Intl.PluralRules("ru");
 
 function teamRequest(route, params = {}) {
@@ -39,12 +40,19 @@ function clearTeamSelection() {
   teamInfoOpen = false;
   teamChatScroll = null;
   teamInviteToken = null;
+  teamBackPage = null;
   teamRevision++;
   teamReading = false;
 }
 
 function openTeam(id, origin = "rooms", data, inviteToken = null) {
-  if (teamRoomId !== id) clearTeamSelection();
+  if (teamRoomId !== id) {
+    clearTeamSelection();
+    if ((tab === "rooms" && origin === "rooms")
+        || (tab === "meetings" && origin === "messages" && meetingSection === "groups")) {
+      teamBackPage = captureChatBackPage();
+    }
+  }
   teamRoomId = id;
   teamOrigin = origin;
   teamInviteToken = inviteToken;
@@ -198,9 +206,10 @@ function teamLevelSelect(value, anyLabel) {
 function drawTeams() {
   const area = $("team-content");
   if (!area) return;
-  const canChat = hasTeamChat(teamRoom);
+  const room = teamRoom || teamChatPreview();
+  const canChat = hasTeamChat(room);
   if (canChat && !teamInfoOpen && area.querySelector(".team-chat")?.dataset.team === teamRoomId) {
-    updateTeamChat(area, teamRoom);
+    updateTeamChat(area, room);
     return;
   }
   const info = area.querySelector(".team-info");
@@ -353,6 +362,12 @@ function hasTeamChat(room) {
   return Boolean(room?.joined && room.state !== "closed");
 }
 
+function teamChatPreview() {
+  if (!teamRoomId || teamInviteToken) return null;
+  return home.group_dialogs?.find(room => room.id === teamRoomId)
+    || teamList?.mine.find(room => room.id === teamRoomId);
+}
+
 function showTeamInfo(open) {
   if (open) teamChatScroll = window.scrollY;
   teamInfoOpen = open;
@@ -364,13 +379,13 @@ function showTeamInfo(open) {
 function renderTeamDetail(area) {
   const backLabel = teamOrigin === "messages" ? "К сообщениям" : "К командам";
   const back = () => openTeamList();
-  if (!teamRoom) {
+  const room = teamRoom || teamChatPreview();
+  if (!teamRoom && (teamInfoOpen || !hasTeamChat(room))) {
     area.append(chatHeader({title: "Команда", backLabel, back}));
     area.append(el("p", "sheet-caption", teamError || "Загружаем комнату…"));
     if (teamError) area.append(button("Повторить", "choice", refreshTeams));
     return;
   }
-  const room = teamRoom;
   if (teamInfoOpen || !hasTeamChat(room)) {
     const header = hasTeamChat(room)
       ? chatHeader({title: "О команде", backLabel: "К переписке", back: () => showTeamInfo(false)})
@@ -394,6 +409,7 @@ function renderTeamDetail(area) {
   const outbox = chatOutbox(`teams/${room.id}/message`);
   chat.append(status, el("div", "team-tip-area"), log,
     messageComposer("Сообщение команде", teamDraft, outbox, {
+      ready: () => teamRoom?.id === room.id && hasTeamChat(teamRoom),
       apply(data) {
         if (!isCurrent() || teamWriting) return;
         teamRoom = data.message
@@ -592,8 +608,11 @@ function updateTeamChat(area, room) {
   const label = teamChatSubtitle(room);
   if (subtitle.textContent !== label) subtitle.textContent = label;
   const status = area.querySelector(".team-chat-status");
-  status.hidden = !teamError;
-  status.textContent = teamError;
+  const ready = Boolean(teamRoom);
+  status.textContent = teamError || (ready ? "" : "Загружаем чат…");
+  status.hidden = !status.textContent;
+  updateComposerSend(chat.querySelector("form"), ready);
+  if (!ready) return;
   const tip = area.querySelector(".team-tip-area");
   if (room.travel_tip && !tip.childElementCount) {
     const box = el("aside", "team-travel-tip");

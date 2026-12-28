@@ -952,7 +952,7 @@ button.meeting-link { border: 0; padding: 0; background: transparent; color: inh
 .team-system-message .message-meta { display: inline; }
 .team-compose {
   position: fixed;
-  bottom: var(--nav-height);
+  bottom: max(var(--chat-keyboard-inset, 0px), calc(var(--nav-height) - var(--chat-layout-shrink, 0px)));
   left: 50%;
   transform: translateX(-50%);
   z-index: 4;
@@ -965,12 +965,54 @@ button.meeting-link { border: 0; padding: 0; background: transparent; color: inh
   background: #000;
   border-top: 1px solid #28282c;
 }
-.team-compose textarea { resize: none; max-height: 80px; font-size: 16px; }
-#home[data-chat-keyboard] { padding-bottom: var(--chat-keyboard-inset); }
-#home[data-chat-keyboard] .dock { visibility: hidden; }
-#home[data-chat-keyboard] .team-compose { bottom: var(--chat-keyboard-inset); }
+.team-compose textarea {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  max-height: 80px;
+  resize: none;
+  padding: 10px 14px;
+  border: 1px solid #33333a;
+  border-radius: 22px;
+  background: #161619;
+  color: var(--text);
+  font-size: 16px;
+  line-height: 22px;
+}
+.team-compose textarea::placeholder { color: #a4a4ab; }
+.team-compose textarea:focus { border-color: #676770; outline: none; }
+#home[data-chat-keyboard] { padding-bottom: max(var(--nav-height), var(--chat-keyboard-inset)); }
+#home[data-chat-keyboard] .dock { visibility: hidden; opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  #home:has(.team-compose) .dock { transition: opacity 140ms ease; }
+  #home[data-chat-keyboard] .dock { transition: opacity 140ms ease, visibility 0s 140ms; }
+}
 .team-compose .round-button { height: 44px; width: 44px; }
 .team-compose .round-button:disabled { opacity: .42; }
+
+.chat-back-underlay {
+  position: fixed;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--background);
+}
+.chat-back-page, .chat-back-shade { position: absolute; inset: 0; }
+.chat-back-page { bottom: auto; padding-inline: var(--gutter); }
+.chat-back-shade { background: #000; }
+#view[data-chat-swiping] {
+  position: relative;
+  z-index: 2;
+  min-height: var(--chat-swipe-height);
+  background: var(--background);
+  box-shadow: -8px 0 24px #0005;
+  will-change: transform;
+}
+#view[data-chat-swiping] .team-compose {
+  position: absolute;
+  top: var(--chat-swipe-input-top);
+  bottom: auto;
+}
 
 button.group-dialog {
   display: flex;
