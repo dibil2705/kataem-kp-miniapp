@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 600" preserveAspectRatio="none">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#142437"/>
+      <stop offset=".6" stop-color="#81a6bf"/>
+    </linearGradient>
+    <linearGradient id="dusk" x2="0" y2="1">
+      <stop stop-color="#25243e"/>
+      <stop offset=".6" stop-color="#ae88a4"/>
+    </linearGradient>
+    <linearGradient id="dawn" x2="0" y2="1">
+      <stop stop-color="#353142"/>
+      <stop offset=".58" stop-color="#d79c80"/>
+    </linearGradient>
+    <linearGradient id="north" x2="0" y2="1">
+      <stop stop-color="#0e1e2b"/>
+      <stop offset=".6" stop-color="#59969a"/>
+    </linearGradient>
+    <path id="pine" d="M0 0L-3 10H-2L-5 17H-3L-7 25H7L3 17H5L2 10H3Z"/>
+    <g id="forest">
+      <use href="#pine" x="0" y="1"/><use href="#pine" x="7" y="6"/>
+      <use href="#pine" x="14"/><use href="#pine" x="20" y="8"/>
+      <use href="#pine" x="26" y="4"/>
+    </g>
+  </defs>
+  <!-- Krasnaya Polyana -->
+  <rect width="200" height="100" fill="url(#sky)"/>
+  <circle cx="47" cy="27" r="11" fill="#b9ddf6"/>
+  <path fill="#435e7a" d="M0 40L24 25 41 36 58 31 88 50 155 26 174 32 200 19V100H0Z"/>
+  <path fill="#1c324b" d="M0 57L38 39 52 43 79 21 86 24 103 10 126 36 136 29 163 49 188 38 200 42V100H0Z"/>
+  <path fill="#c6def2" d="M38 39L52 43 79 21 86 24 103 10 126 36 112 27 107 30 103 18 98 32 94 29 76 48 86 29 78 35 79 25 58 43 52 49ZM136 29L163 49 145 41 140 42 136 36 125 43Z"/>
+  <path fill="#081727" d="M0 42L30 53 60 51 84 67 131 53 152 58 200 38V100H0Z"/>
+  <!-- Arkhyz -->
+  <g transform="translate(0 100)">
+    <rect width="200" height="100" fill="url(#north)"/>
+    <circle cx="134" cy="24" r="9" fill="#e1f7e9"/>
+    <path fill="#426775" d="M0 40L46 24 74 35 110 17 141 35 165 27 200 30V100H0Z"/>
+    <path fill="#1f3f51" d="M0 35L23 22 39 31 58 14 67 20 73 18 100 41 115 33 132 45 172 23 200 35V100H0Z"/>
+    <path fill="#bfdfdf" d="M23 22L39 31 58 14 67 20 73 18 100 41 76 30 72 23 66 27 58 18 56 26 47 28 42 38 30 30 29 32ZM142 40L172 23 161 36 154 35Z"/>
+    <path fill="#102730" d="M0 30L23 41 58 53 103 58 149 45 200 31V100H0Z"/>
+    <g fill="#07191f"><use href="#forest" x="7" y="26"/><use href="#forest" x="32" y="38"/><use href="#forest" x="167" y="30"/></g>
+  </g>
+  <!-- Dombay -->
+  <g transform="translate(0 200)">
+    <rect width="200" height="100" fill="url(#dusk)"/>
+    <circle cx="64" cy="25" r="11" fill="#f3d9ee"/>
+    <path fill="#504763" d="M0 31L17 37 40 22 68 42 117 25 146 40 165 21 200 32V100H0Z"/>
+    <path fill="#27273f" d="M0 36L31 49 53 32 63 36 83 16 90 18 100 5 113 31 122 22 144 47 160 34 200 49V100H0Z"/>
+    <path fill="#e9daee" d="M53 32L63 36 83 16 90 18 100 5 113 31 101 15 98 25 92 31 92 20 82 32 84 20 74 34 61 43ZM122 22L144 47 127 36 124 29 118 41 111 42Z"/>
+    <path fill="#111126" d="M0 44L27 47 54 63 109 52 125 59 148 45 169 42 200 25V100H0Z"/>
+  </g>
+  <!-- Elbrus -->
+  <g transform="translate(0 300)">
+    <rect width="200" height="100" fill="url(#dawn)"/>
+    <circle cx="36" cy="32" r="15" fill="#ffdbad"/>
+    <path fill="#504251" d="M0 53L20 40 45 46 163 49 187 35 200 38V100H0Z"/>
+    <path fill="#393747" d="M0 59L40 39 62 32 84 16 96 14 109 22 120 18 135 20 153 34 200 54V100H0Z"/>
+    <path fill="#f8d9c6" d="M17 51L40 39 62 32 84 16 96 14 109 22 120 18 135 20 153 34 176 44 148 37 137 30 130 29 128 23 115 28 107 37 110 28 91 38 95 27 83 32 72 44 79 29 64 36 54 36Z"/>
+    <path fill="#1a1b2c" d="M0 38L28 50 64 55 95 65 124 53 143 54 200 36V100H0Z"/>
+  </g>
+  <!-- Sheregesh -->
+  <g transform="translate(0 400)">
+    <rect width="200" height="100" fill="url(#sky)"/>
+    <circle cx="110" cy="24" r="12" fill="#dbeafb"/>
+    <path fill="#55718b" d="M0 31L26 27 52 36 79 25 110 33 134 22 163 34 200 25V100H0Z"/>
+    <path fill="#20354b" d="M0 44L25 40 55 24 79 31 111 46 143 28 156 27 200 40V100H0Z"/>
+    <path fill="#c0d5ea" d="M25 40L55 24 79 31 111 46 78 36 63 32 47 36 58 29ZM111 46L143 28 156 27 140 35 129 36Z"/>
+    <path fill="#0d1b2c" d="M0 30L52 49 80 46 115 55 158 39 200 32V100H0Z"/>
+    <g fill="#0d1b2c"><use href="#forest" x="7" y="14"/><use href="#forest" x="34" y="29"/><use href="#forest" x="64" y="33"/><use href="#forest" x="144" y="28"/><use href="#forest" x="171" y="19"/></g>
+  </g>
+  <!-- Kirovsk -->
+  <g transform="translate(0 500)">
+    <rect width="200" height="100" fill="url(#north)"/>
+    <path fill="#7ae9c0" opacity=".38" d="M9 0H82Q81 14 120 23T185 18Q145 37 77 19T9 0"/>
+    <path fill="#ade7ec" opacity=".23" d="M47 0H145Q94 4 136 18Q62 12 47 0"/>
+    <path fill="#446479" d="M0 30L30 24 61 30 82 40 130 34 167 20 200 22V100H0Z"/>
+    <path fill="#1a3246" d="M0 27L15 25 47 22 57 29 76 34 98 48 119 35 140 27 168 25 200 37V100H0Z"/>
+    <path fill="#bbdce5" d="M0 27L47 22 57 29 76 34 98 48 62 37 52 31 52 39 43 29 30 31 25 28ZM98 48L140 27 168 25 151 31 135 32 123 41 117 39Z"/>
+    <path fill="#10202e" d="M0 38L37 46 75 51 112 58 154 42 200 31V100H0Z"/>
+  </g>
+</svg>

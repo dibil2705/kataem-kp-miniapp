@@ -52,39 +52,74 @@ function dashboardRoute(title, symbol, onClick) {
   return control;
 }
 
-function showResortPicker() {
-  const current = home.profile.resort;
-  const list = el("div", "picker-list");
-  for (const group of resortGroups) {
-    const item = button(group.name, "choice picker-option", () => {
-      if (Object.keys(group.zones).length) showResortZones(group, current);
-      else if (current === group.all) sheet.close();
-      else void act("resort", null, {resort: group.all});
-    });
-    item.setAttribute("aria-pressed", String(resortGroup(current) === group));
-    if (Object.keys(group.zones).length) item.append(icon("arrow"));
-    list.append(item);
+const resortPicker = $("resort-picker");
+$("close-resorts").onclick = () => resortPicker.close();
+resortPicker.onclick = event => {
+  if (event.target !== resortPicker) return;
+  const bounds = resortPicker.getBoundingClientRect();
+  if (event.clientY < bounds.top || event.clientX < bounds.left || event.clientX > bounds.right) {
+    resortPicker.close();
   }
-  showSheet("Выбрать курорт", list);
-}
+};
 
-function showResortZones(group, current) {
-  let selected = resortGroup(current) === group ? current : group.all;
-  const list = el("div", "picker-list");
-  const save = button("Сохранить курорт", "primary resort-save", () => {
-    if (selected === current) sheet.close();
-    else void act("resort", null, {resort: selected});
-  });
-  for (const [code, name] of [[group.all, "Любая зона"], ...Object.entries(group.zones)]) {
-    const item = button(name, "choice picker-option", () => {
-      selected = code;
-      for (const option of list.children) option.setAttribute("aria-pressed", String(option === item));
-    });
-    item.setAttribute("aria-pressed", String(selected === code));
-    list.append(item);
+function showResortPicker() {
+  const inForm = !$("registration").hidden;
+  const current = inForm ? $("resort").value : home.profile.resort;
+  const grid = $("resort-grid");
+  const chips = $("resort-chips");
+  const save = resortPicker.querySelector(".resort-save");
+  const choices = new Map();
+  let selected = current;
+
+  function chooseZone(group, code) {
+    selected = code;
+    choices.set(group.all, code);
+    for (const chip of chips.children) chip.setAttribute("aria-pressed", String(chip.value === code));
   }
-  const back = button("← Все курорты", "text-button picker-back", backSheet);
-  showSheet(group.name, back, list, save);
+
+  function chooseGroup(group) {
+    for (const tile of grid.children) tile.setAttribute("aria-pressed", String(tile.value === group?.all));
+    save.disabled = !group || (!inForm && loading);
+    chips.replaceChildren();
+    const zones = Object.entries(group?.zones || {});
+    $("resort-zones").hidden = !zones.length;
+    if (!group) return;
+    if (zones.length) {
+      for (const [code, name] of [[group.all, "Любая зона"], ...zones]) {
+        const chip = button(name, "resort-chip", () => chooseZone(group, code));
+        chip.value = code;
+        chips.append(chip);
+      }
+    }
+    chooseZone(group, choices.get(group.all) || group.all);
+  }
+
+  const initial = resortGroup(current);
+  if (initial) choices.set(initial.all, current);
+  grid.replaceChildren();
+  for (const group of resortGroups) {
+    const tile = button(group.name, "resort-tile", () => {
+      chooseGroup(group);
+      if (!$("resort-zones").hidden) $("resort-zones").scrollIntoView({block: "nearest"});
+    });
+    tile.value = group.all;
+    tile.append(icon("check"));
+    grid.append(tile);
+  }
+  chooseGroup(initial);
+  save.textContent = inForm ? "Выбрать" : "Сохранить";
+  save.onclick = () => {
+    if (!selected || (!inForm && loading)) return;
+    resortPicker.close();
+    if (inForm) {
+      renderResortField(selected);
+      updateNext();
+    } else if (selected !== current) {
+      void act("resort", null, {resort: selected});
+    }
+  };
+  resortPicker.showModal();
+  resortPicker.querySelector(".resort-options").scrollTop = 0;
 }
 
 function renderDemoRooms() {

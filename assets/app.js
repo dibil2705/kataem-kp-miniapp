@@ -72,22 +72,10 @@ function resortGroup(code) {
   return resortGroups.find(group => group.all === code || Object.prototype.hasOwnProperty.call(group.zones, code));
 }
 
-function renderResortField(code, group = resortGroup(code)) {
-  const region = $("resort-group");
-  const zone = $("resort-zone");
-  region.replaceChildren(new Option("Выбрать курорт", ""),
-    ...resortGroups.map(item => new Option(item.name, item.all)));
-  region.value = group?.all || "";
-  const zones = Object.entries(group?.zones || {});
-  $("resort-zone-field").hidden = !zones.length;
-  zone.disabled = !zones.length;
-  zone.replaceChildren();
-  if (zones.length) {
-    zone.append(new Option("Любая зона", group.all),
-      ...zones.map(([id, name]) => new Option(name, id)));
-    zone.value = resortGroup(code) === group ? code : group.all;
-  }
-  $("resort").value = zones.length ? zone.value : group?.all || "";
+function renderResortField(code) {
+  const group = resortGroup(code);
+  $("resort").value = group ? code : "";
+  $("resort-field").textContent = group ? options.resort[code] || group.name : "Выбрать курорт";
 }
 
 function formatDate(value) {
@@ -352,6 +340,10 @@ async function submitProfile() {
 }
 
 function goBack() {
+  if ($("resort-picker").open) {
+    $("resort-picker").close();
+    return;
+  }
   if ($("photo-viewer")?.open) {
     $("photo-viewer").close();
     return;
@@ -368,14 +360,7 @@ $("back").addEventListener("click", goBack);
 $("edit-profile").addEventListener("click", () => showStep(1));
 form.addEventListener("input", () => { updateFieldErrors(); updateNext(); });
 form.addEventListener("change", () => { updateFieldErrors(); updateNext(); });
-$("resort-group").addEventListener("change", event => {
-  renderResortField(event.target.value);
-  updateNext();
-});
-$("resort-zone").addEventListener("change", event => {
-  $("resort").value = event.target.value;
-  updateNext();
-});
+$("resort-field").onclick = () => showResortPicker();
 form.addEventListener("submit", (event) => {
   event.preventDefault();
   if ($("next").disabled) return;

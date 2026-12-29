@@ -43,7 +43,7 @@ function backSwipeTarget() {
     return {surface: photoViewer, back: () => photoViewer.close(),
       current: () => photoViewer.open && photoSession === session && photoScale === 1};
   }
-  if (sheet.open) return null;
+  if (sheet.open || resortPicker.open) return null;
   if (!$("registration").hidden && step > 0 && !submitting) {
     const currentStep = step;
     return {surface: $("registration"), back: goBack, previous: registrationBackPages[step],

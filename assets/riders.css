@@ -68,7 +68,7 @@
 .rider-info { padding-top: 17px; }
 .name-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .name-row .more { position: static; background: #171717; backdrop-filter: none; }
-.rider-name, .meetings-title, .empty h2, #sheet-title {
+.rider-name, .meetings-title, .empty h2, #sheet-title, #resort-title {
   margin: 0;
   font: 680 clamp(22px, 5.85vw, 28px)/1.22 Unbounded, sans-serif;
   letter-spacing: -.035em;
@@ -288,7 +288,7 @@ button.meeting-link { border: 0; padding: 0; background: transparent; color: inh
 }
 .empty { display: grid; justify-items: center; text-align: center; padding: 13vh 10px 24px; }
 #home .empty svg { width: 52px; height: 52px; stroke-width: 1.1; margin-bottom: 20px; }
-.empty h2, #sheet-title { font-size: 19px; }
+.empty h2, #sheet-title, #resort-title { font-size: 19px; }
 .empty p, .match-message { line-height: 1.45; color: var(--muted); margin: 10px 0 24px; max-width: 290px; }
 .empty button { padding-inline: 23px; }
 .toast {
@@ -307,7 +307,7 @@ button.meeting-link { border: 0; padding: 0; background: transparent; color: inh
   font-size: 14px;
   z-index: 5;
 }
-#sheet {
+#sheet, #resort-picker {
   width: min(470px, 100%);
   max-width: 100%;
   max-height: 85dvh;
@@ -321,15 +321,15 @@ button.meeting-link { border: 0; padding: 0; background: transparent; color: inh
   overscroll-behavior-y: contain;
   touch-action: pan-y;
 }
-#sheet::backdrop { background: #000a; }
+#sheet::backdrop, #resort-picker::backdrop { background: #000a; }
 /* Blur only the page layers. Some WebViews don't filter the native dialog backdrop. */
-#app:has(#sheet[open]) :is(.topbar, #view, .dock) { filter: blur(6px); }
+#app:has(#sheet[open], #resort-picker[open]) :is(.topbar, #view, .dock, #registration) { filter: blur(6px); }
 @media (prefers-reduced-transparency: reduce) {
-  #app:has(#sheet[open]) :is(.topbar, #view, .dock) { filter: none; }
-  #sheet::backdrop { background: #000d; }
+  #app:has(#sheet[open], #resort-picker[open]) :is(.topbar, #view, .dock, #registration) { filter: none; }
+  #sheet::backdrop, #resort-picker::backdrop { background: #000d; }
 }
 .sheet-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 19px; }
-#close-sheet { font-size: 25px; }
+#close-sheet, #close-resorts { font-size: 25px; }
 #sheet-body { display: grid; gap: 10px; }
 .sheet-action, .note-input { width: 100%; background: #101010; border: 1px solid #333; border-radius: 18px; color: white; font-size: 16px; padding: 16px; }
 .note-input { resize: none; }
