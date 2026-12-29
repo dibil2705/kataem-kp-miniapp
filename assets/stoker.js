@@ -683,7 +683,7 @@ function updateDashboardNotificationBadge() {
 
 function dashboardRoute(title, symbol, onClick) {
   const control = button("", "dashboard-route dashboard-route-" + symbol, onClick);
-  control.append(icon(symbol), icon("arrow"), el("strong", "", title));
+  control.append(icon(symbol), el("strong", "", title), icon("arrow"));
   return control;
 }
 
