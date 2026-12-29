@@ -1,5 +1,5 @@
 window.MINI_APP_API_BASE = "https://elza-hillier-jayde.ngrok-free.dev";
-window.MINI_APP_API_FALLBACK = "https://d9321ed895c8d8.app.lhr.life";
+window.MINI_APP_API_FALLBACK = "https://408f2fca0a421f.app.lhr.life";
 window.MINI_APP_API_MANIFEST = "https://api.github.com/repos/dibil2705/kataem-kp-miniapp/contents/assets/connection.json?ref=main";
 ;
 const $ = (id) => document.getElementById(id);
@@ -652,6 +652,7 @@ function renderDashboard() {
   const activeLocation = button(zone || group?.name || "Выбрать курорт", "dashboard-location", showResortPicker);
   if (group && zone && group.name !== zone) activeLocation.title = group.name + " · " + zone;
   activeLocation.prepend(icon("pin"));
+  activeLocation.append(icon("chevronNext"));
   const title = el("h1", "dashboard-title", "Найди компанию\nдля катания на\nлыжах и сноуборде");
   hero.append(activeLocation, title);
 
@@ -662,7 +663,9 @@ function renderDashboard() {
   );
   const invite = button("Пригласить друзей", "dashboard-invite", showInvite);
   invite.prepend(icon("share"));
-  view.append(bar, hero, routes, invite);
+  const scene = el("div", "dashboard-scene");
+  scene.append(bar, hero);
+  view.append(scene, routes, invite);
   updateDashboardNotificationBadge();
 }
 
@@ -675,8 +678,8 @@ function updateDashboardNotificationBadge() {
 }
 
 function dashboardRoute(title, symbol, onClick) {
-  const control = button("", "dashboard-route", onClick);
-  control.append(icon(symbol), el("strong", "", title));
+  const control = button("", "dashboard-route dashboard-route-" + symbol, onClick);
+  control.append(icon(symbol), icon("arrow"), el("strong", "", title));
   return control;
 }
 

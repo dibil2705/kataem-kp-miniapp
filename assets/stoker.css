@@ -630,15 +630,28 @@ button.meeting-link { border: 0; padding: 0; background: transparent; color: inh
   .description { font-size: 14px; }
 }
 
+.dashboard-scene {
+  display: flex;
+  flex-direction: column;
+  container-type: inline-size;
+  margin-inline: calc(-1 * var(--gutter));
+  padding: 8px var(--gutter) 0;
+  /* Leave room for both search buttons, the invitation and the dock. */
+  height: clamp(280px, 58vh, 640px);
+  height: clamp(min(82vw, 350px), 100dvh - var(--header-height) - var(--nav-height) - 208px, min(143vw, 640px));
+  background:
+    linear-gradient(#000, #020910ab 15%, #07172724 36%, transparent 52%, #01070f40 62%, #000c 80%, #000 99%),
+    url("hero.webp") 50% 66% / cover;
+}
+@media (min-width: 500px) {
+  .dashboard-scene { border-radius: 0 0 26px 26px; }
+}
 .dashboard-bar, .dashboard-group {
   display: flex;
   align-items: center;
-  gap: 9px;
+  gap: 10px;
 }
-.dashboard-bar {
-  justify-content: space-between;
-  padding: 8px 0 15px;
-}
+.dashboard-bar { justify-content: space-between; }
 .dashboard-icon, .dashboard-avatar {
   position: relative;
   display: grid;
@@ -646,115 +659,133 @@ button.meeting-link { border: 0; padding: 0; background: transparent; color: inh
   width: 44px;
   height: 44px;
   padding: 0;
-  border: 1px solid var(--border);
+  border: 1px solid #ffffff36;
   border-radius: 50%;
-  background: var(--panel);
-  color: #f0f0f2;
+  background: #10161eb3;
+  color: #fff;
 }
 .dashboard-avatar .avatar { width: 100%; height: 100%; border: 0; }
 .dashboard-profile-dot {
   position: absolute;
   right: -1px;
   bottom: -1px;
-  width: 12px;
-  height: 12px;
-  border: 2px solid #000;
+  width: 13px;
+  height: 13px;
+  border: 2px solid #0b1017;
   border-radius: 50%;
-  background: #42cf73;
+  background: #48de8b;
 }
 #home .dashboard-icon svg { width: 21px; height: 21px; }
 .dashboard-dot {
   position: absolute;
   top: 5px;
   right: 6px;
-  width: 8px;
-  height: 8px;
+  width: 9px;
+  height: 9px;
   border-radius: 50%;
   border: 1px solid #101012;
   background: var(--notification-dot);
 }
 
 .dashboard-hero {
-  position: relative;
+  flex: 1;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   justify-content: space-between;
-  container-type: inline-size;
-  aspect-ratio: 534 / 438;
-  padding: 4% 5.2% 9%;
-  overflow: hidden;
-  border-radius: 18px 18px 0 0;
-  background: #18212a;
-  isolation: isolate;
-}
-.dashboard-hero::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  background: linear-gradient(#071c3240, #08203927 32%, #010b1566 54%, #000c 80%, #000),
-    url("hero.webp") 50% 47% / cover;
-  filter: saturate(.75);
+  padding-block: 4px 20px;
 }
 .dashboard-location {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  min-height: 42px;
+  gap: 6px;
+  min-height: 44px;
   padding: 0;
   border: 0;
   color: #fff;
   background: transparent;
-  text-shadow: 0 1px 5px #0009;
-  font-size: 13px;
+  text-shadow: 0 1px 5px #000b;
+  font-size: 14px;
   font-weight: 650;
   text-align: left;
 }
-#home .dashboard-location svg { width: 15px; height: 15px; }
+#home .dashboard-location svg { width: 17px; height: 17px; }
+#home .dashboard-location svg:last-child { width: 13px; height: 13px; transform: rotate(90deg); }
 .dashboard-title {
   margin: 0;
-  font: 730 clamp(18px, 6vw, 30px)/1.08 Unbounded, sans-serif;
+  font: 730 clamp(19px, 6.85vw, 32px)/1.12 Unbounded, sans-serif;
   font-size: 7.65cqi;
   letter-spacing: -.042em;
-  white-space: pre;
+  white-space: pre-line;
+  text-shadow: 0 2px 12px #0006;
 }
 
-.dashboard-routes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 12px 0; }
+.dashboard-routes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.dashboard-route-people { --tint: 143, 212, 255; }
+.dashboard-route-like { --tint: 255, 164, 194; }
 .dashboard-route {
-  border: 1px solid var(--border);
-  background: var(--panel);
-  color: #f7f7f8;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-content: space-between;
+  min-height: 112px;
+  padding: 16px clamp(10px, 3.6vw, 17px);
+  border: 1px solid rgba(var(--tint), .22);
+  border-radius: 21px;
+  background: radial-gradient(ellipse at 10% 0, rgba(var(--tint), .13), transparent 80%), #111215;
+  color: #fff;
   text-align: left;
+}
+.dashboard-route::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: linear-gradient(40deg, transparent 42%, rgba(var(--tint), .18));
+  -webkit-mask: url("contours.svg") top right / auto 85% no-repeat;
+  mask: url("contours.svg") top right / auto 85% no-repeat;
+}
+#home .dashboard-route svg:first-child { width: 29px; height: 29px; color: rgb(var(--tint)); }
+#home .dashboard-route svg:nth-child(2) { width: 18px; height: 18px; color: #fffc; }
+.dashboard-route strong {
+  grid-column: 1 / -1;
+  font-size: clamp(13px, 4.1vw, 17px);
+  letter-spacing: -.025em;
+  line-height: 1.2;
 }
 .dashboard-bar button:active, .dashboard-route:active { border-color: var(--accent); }
 .dashboard-location:active, .dashboard-invite:active { opacity: .7; }
-.dashboard-route {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 15px clamp(10px, 3.4vw, 15px);
-  border-radius: 16px;
-}
-.dashboard-route strong { font-size: clamp(14px, 4vw, 17px); line-height: 1.18; }
 .dashboard-invite {
   border: 0;
   background: transparent;
-  color: #f7f7f8;
+  color: #d3d5da;
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 9px;
   width: 100%;
-  padding: 11px 15px;
-  min-height: 51px;
+  margin-top: 12px;
+  min-height: 54px;
   border-radius: 26px;
   font-size: 15px;
-  font-weight: 650;
+  font-weight: 600;
 }
-#home .dashboard-invite svg { width: 18px; height: 18px; }
+#home .dashboard-invite svg { width: 19px; height: 19px; }
+
+@media (max-height: 680px) {
+  .dashboard-scene {
+    height: clamp(min(78vw, 320px), 100dvh - var(--header-height) - var(--nav-height) - 164px, 460px);
+  }
+  .dashboard-hero { padding-block: 0 14px; }
+  .dashboard-route { min-height: 92px; padding-block: 12px; }
+  .dashboard-invite { margin-top: 6px; min-height: 46px; }
+}
 
 #sheet[open]:has(.notification-list, .friend-directory, .team-builder) {
   display: flex;
