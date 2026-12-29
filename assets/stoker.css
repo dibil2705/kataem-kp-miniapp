@@ -725,34 +725,24 @@ button.meeting-link { border: 0; padding: 0; background: transparent; color: inh
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
-.dashboard-route-people { --tint: 143, 212, 255; }
-.dashboard-route-like { --tint: 255, 164, 194; }
 .dashboard-route {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
   display: grid;
   grid-template-columns: 1fr auto;
   align-content: space-between;
   min-height: 112px;
   padding: 16px clamp(10px, 3.6vw, 17px);
-  border: 1px solid rgba(var(--tint), .22);
+  border: 1px solid #44464b;
   border-radius: 21px;
-  background: radial-gradient(ellipse at 10% 0, rgba(var(--tint), .13), transparent 80%), #111215;
-  color: #fff;
+  background: transparent;
+  color: #d3d5da;
   text-align: left;
 }
-.dashboard-route::before {
-  content: "";
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  background: linear-gradient(40deg, transparent 42%, rgba(var(--tint), .18));
-  -webkit-mask: url("contours.svg") top right / auto 85% no-repeat;
-  mask: url("contours.svg") top right / auto 85% no-repeat;
+.dashboard-route-people {
+  border-color: #83caff;
+  color: #b7e0ff;
 }
-#home .dashboard-route svg:first-child { width: 29px; height: 29px; color: rgb(var(--tint)); }
-#home .dashboard-route svg:nth-child(2) { width: 18px; height: 18px; color: #fffc; }
+#home .dashboard-route svg:first-child { width: 29px; height: 29px; }
+#home .dashboard-route svg:nth-child(2) { width: 18px; height: 18px; opacity: .8; }
 .dashboard-route strong {
   grid-column: 1 / -1;
   font-size: clamp(13px, 4.1vw, 17px);
