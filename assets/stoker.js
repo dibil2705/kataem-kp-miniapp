@@ -1,5 +1,5 @@
 window.MINI_APP_API_BASE = "https://elza-hillier-jayde.ngrok-free.dev";
-window.MINI_APP_API_FALLBACK = "https://a5e434431d6b82.app.lhr.life";
+window.MINI_APP_API_FALLBACK = "https://b03602dca96351.app.lhr.life";
 window.MINI_APP_API_MANIFEST = "https://api.github.com/repos/dibil2705/kataem-kp-miniapp/contents/assets/connection.json?ref=main";
 ;
 const $ = (id) => document.getElementById(id);
@@ -786,6 +786,8 @@ async function refreshMessageNotices() {
     updateMessageBadge();
     const content = sheet.open && sheet.querySelector(".notification-list");
     if (content) fillNotifications(content);
+    const directory = sheet.open && sheet.querySelector(".friend-directory");
+    if (directory) fillFriends(directory);
     if (tab === "meetings" && meetingSection !== "history" && !directThread && !sheet.open) renderHome();
   } catch { /* The next refresh will retry without interrupting the current screen. */ }
   finally { refreshingMessageNotices = false; }
@@ -985,45 +987,133 @@ function showFriendRequest(person) {
 }
 
 function showFriends() {
-  const requests = el("div", "friends-list");
-  for (const person of home.friend_requests || []) {
-    requests.append(button("Запрос от " + person.name, "sheet-action", () => showFriendRequest(person)));
+  const panel = el("div", "friend-directory");
+  const tabs = el("div", "notice-filters");
+  tabs.setAttribute("role", "group");
+  tabs.setAttribute("aria-label", "Разделы друзей");
+  const search = el("input", "friend-search");
+  search.type = "search";
+  search.placeholder = "Поиск по имени";
+  search.setAttribute("aria-label", search.placeholder);
+  const list = el("div", "friend-feed");
+  const status = el("p", "friend-result");
+  status.setAttribute("role", "status");
+  const invite = button("Пригласить друзей", "primary directory-invite", () => {
+    showInvite();
+    $("sheet-body").prepend(button("← К друзьям", "text-button picker-back", backSheet));
+  });
+  invite.prepend(icon("share"));
+  panel.append(tabs, search, list, status, invite);
+  for (const [id, label] of [["friends", "Мои"], ["requests", "Заявки"], ["possible", "Возможные"]]) {
+    const control = button(label, "notice-filter", () => {
+      if (panel.dataset.section === id) return;
+      panel.dataset.section = id;
+      search.value = "";
+      list.scrollTop = 0;
+      fillFriends(panel);
+    });
+    control.dataset.id = id;
+    if (id === "possible") control.setAttribute("aria-label", "Возможные друзья");
+    tabs.append(control);
   }
-  const rows = el("div", "friends-list");
-  for (const person of home.friends || []) {
-    const row = button("", "friend-row", () => showFriend(person));
-    const text = el("div", "meeting-text");
-    text.append(el("strong", "", person.name),
-      el("span", "", person.friend_source === "invite" ? "По твоему приглашению" : options.resort[person.resort]));
-    row.append(portrait(person, true), text, icon("arrow"));
-    rows.append(row);
-  }
-  const invite = button("Пригласить друзей", "choice", showInvite);
-  const content = requests.childElementCount ? [requests] : [];
-  if (rows.childElementCount) content.push(rows);
-  else if (!content.length) content.push(el("p", "sheet-caption",
-    "Добавляй райдеров из анкет или приглашай друзей по ссылке."));
-  const possible = button("Возможные друзья", "choice", showPossibleFriends);
-  possible.append(icon("chevronNext"));
-  showSheet("Друзья", possible, ...content, invite);
+  search.oninput = () => {
+    list.scrollTop = 0;
+    fillFriends(panel);
+  };
+  panel.dataset.section = home.friend_requests?.length ? "requests" : "friends";
+  fillFriends(panel);
+  showSheet("Друзья", panel);
+  void refreshHome(true, true, {allowSheet: true}).then(() => {
+    if (sheet.open && panel.isConnected) fillFriends(panel);
+  });
 }
 
-function showPossibleFriends() {
-  const back = button("← К друзьям", "text-button picker-back", backSheet);
-  const rows = el("div", "friends-list");
-  for (const person of home.possible_friends || []) {
-    const row = button("", "friend-row", () => showTeammate(person));
-    const text = el("div", "meeting-text");
-    text.append(el("strong", "", person.name), el("span", "", "Из прошлой команды"));
-    row.append(portrait(person, true), text, icon("arrow"));
-    rows.append(row);
+function fillFriends(panel, message = "", failed = false) {
+  const section = panel.dataset.section;
+  const requests = home.friend_requests || [];
+  const incoming = new Set(requests.map(person => person.public_id));
+  const groups = {
+    friends: home.friends || [],
+    requests,
+    possible: (home.possible_friends || []).filter(person => !incoming.has(person.public_id)),
+  };
+  const people = groups[section];
+  const status = panel.querySelector(".friend-result");
+  status.textContent = message;
+  status.classList.toggle("failed", failed);
+  for (const tab of panel.querySelectorAll(".notice-filter")) {
+    tab.setAttribute("aria-pressed", String(tab.dataset.id === section));
+    tab.querySelector("small")?.remove();
+    const count = groups[tab.dataset.id].length;
+    if (count && tab.dataset.id !== "possible") tab.append(el("small", "", count > 99 ? "99+" : String(count)));
   }
-  showSheet("Возможные друзья", back, rows.childElementCount ? rows
-    : el("p", "sheet-caption", "Здесь появятся райдеры из прошлых команд."));
+  const search = panel.querySelector(".friend-search");
+  search.hidden = people.length < 6 && !search.value;
+  const query = search.value.trim().toLowerCase();
+  const list = panel.querySelector(".friend-feed");
+  const scroll = list.scrollTop;
+  const rows = people.filter(person => person.name.toLowerCase().includes(query))
+    .map(person => directoryRow(person, section));
+  if (!rows.length) {
+    const [title, hint] = query ? ["Никого не нашли", "Попробуй другое имя."] : {
+      friends: ["Здесь будут твои друзья", "Пригласи друзей в Stoker или добавь тех, с кем уже катался."],
+      requests: ["Новых заявок нет", "Здесь появятся запросы в друзья."],
+      possible: ["Пока нет рекомендаций", "После катания здесь появятся участники твоей команды."],
+    }[section];
+    const empty = el("div", "notice-empty");
+    empty.append(icon(section === "requests" ? "personPlus" : "people"), el("strong", "", title), el("p", "", hint));
+    rows.push(empty);
+  }
+  for (const frame of list.querySelectorAll(".avatar")) {
+    portraitObserver?.unobserve(frame);
+    lazyPortraits.delete(frame);
+  }
+  list.replaceChildren(...rows);
+  list.scrollTop = scroll;
+}
+
+function directoryRow(person, section) {
+  const row = el("div", "directory-row");
+  const open = button("", "directory-profile", () => {
+    if (section === "requests") {
+      showFriendRequest(person);
+      $("sheet-body").prepend(button("← К друзьям", "text-button picker-back", backSheet));
+    } else if (section === "possible") showTeammate(person);
+    else showFriend(person);
+  });
+  const label = el("span", "notice-copy");
+  const sent = home.sent_friend_requests?.includes(person.public_id);
+  const resort = resortGroup(person.resort);
+  const location = resort?.all === person.resort ? resort.name : options.resort[person.resort];
+  const subtitle = section === "possible" ? (sent ? "Запрос отправлен" : "Из прошлой команды")
+    : person.friend_source === "invite" ? "По твоему приглашению" : location;
+  label.append(el("strong", "", person.name), el("span", "", subtitle));
+  open.append(portrait(person, true), label);
+  row.append(open);
+  const quickAction = (title, action, symbol, kind = "") => {
+    const control = button(title + " · " + person.name, "directory-action friend-decision " + kind,
+      () => act(action, person), symbol);
+    row.append(control);
+  };
+  if (section === "requests") {
+    quickAction("Отклонить", "decline_friend", "pass");
+    quickAction("Принять", "accept_friend", "check", "directory-confirm");
+  } else if (section === "possible") {
+    quickAction("Скрыть", "dismiss_teammate", "pass");
+    if (!sent) quickAction("Добавить в друзья", "request_friend", "personPlus", "directory-confirm");
+  } else {
+    const match = home.matches.find(item => item.public_id === person.public_id);
+    if (match) row.append(button("Написать · " + person.name, "directory-action", () => {
+      sheet.close();
+      openDirectChat(match);
+    }, "send"));
+    else open.append(icon("chevronNext"));
+  }
+  return row;
 }
 
 function showTeammate(person) {
-  const back = button("← К возможным друзьям", "text-button picker-back", backSheet);
+  const back = button("← К друзьям", "text-button picker-back", backSheet);
   const content = el("div", "friend-preview");
   content.append(portrait(person), details(person, profileMenuButton(person)), friendButton(person));
   showSheet("Профиль райдера", back, content);
@@ -1791,7 +1881,7 @@ async function openTeamInviteLink(data, token) {
   }
 }
 
-async function teamOperation(id, operation, payload = {}, onSuccess) {
+async function teamOperation(id, operation, payload = {}, onSuccess, onError = toast) {
   if (teamWriting) return;
   teamWriting = true;
   teamReading = false;
@@ -1818,7 +1908,7 @@ async function teamOperation(id, operation, payload = {}, onSuccess) {
     drawTeams();
     return data;
   } catch (error) {
-    if (operation !== "seen") toast(error.message || "Не удалось сохранить изменение.");
+    if (operation !== "seen") onError(error.message || "Не удалось сохранить изменение.");
   } finally {
     teamWriting = false;
   }
@@ -1847,13 +1937,6 @@ function teamSearchResort() {
 
 function teamLevel(level) {
   return options.level[level] || "Любой уровень";
-}
-
-function teamFields(label, input) {
-  const container = el("label", "team-field");
-  input.setAttribute("aria-label", label);
-  container.append(el("span", "", label), input);
-  return container;
 }
 
 function teamLevelSelect(value, anyLabel) {
@@ -1887,7 +1970,7 @@ function drawTeams() {
 function renderTeamList(area) {
   const heading = el("div", "team-heading");
   heading.append(el("h1", "meetings-title", "Поиск команд"),
-    button("Создать комнату", "round-button team-create", createTeamWizard, "plus"));
+    button("Создать команду", "round-button team-create", showTeamBuilder, "plus"));
   area.append(heading);
   const tabs = el("div", "filters team-tabs");
   for (const [section, label] of [["available", "Поиск"], ["mine", "Мои команды"]]) {
@@ -1901,13 +1984,8 @@ function renderTeamList(area) {
     const date = el("select", "");
     date.append(new Option("Все даты", ""));
     if (teamList) {
-      for (let offset = 0; offset <= 7; offset++) {
-        const day = new Date(teamList.first_date + "T12:00:00Z");
-        day.setUTCDate(day.getUTCDate() + offset);
-        const value = day.toISOString().slice(0, 10);
-        if (value > teamList.last_date) break;
-        date.append(new Option(offset === 0 ? "Сегодня" : offset === 1 ? "Завтра" : teamDate(value), value));
-      }
+      teamDates().forEach(({value, label}, index) =>
+        date.append(new Option(index < 2 ? label : teamDate(value), value)));
     }
     date.value = teamFilters.date;
     const level = teamLevelSelect(teamFilters.level, "Уровень");
@@ -1958,65 +2036,184 @@ function renderTeamList(area) {
   }
 }
 
-function createTeamWizard() {
-  if (!teamList) {
-    toast("Подожди, пока загрузятся даты.");
-    void refreshTeams();
+async function showTeamBuilder() {
+  if (!teamList || teamReading || teamError) {
+    const loading = el("p", "sheet-caption", "Проверяем свободные даты…");
+    showSheet("Создать команду", loading);
+    await refreshTeams();
+    if (!loading.isConnected || !sheet.open) return;
+    if (!teamList || teamError) {
+      loading.textContent = teamError || "Не удалось загрузить даты.";
+      $("sheet-body").append(button("Повторить", "choice", () => {
+        sheet.close();
+        void showTeamBuilder();
+      }));
+      return;
+    }
+    sheet.close();
+  }
+  const profile = home.profile.resort;
+  const group = resortGroup(profile);
+  const zones = Object.entries(group?.zones || {});
+  const dates = teamDates();
+  const free = dates.filter(day => !day.busy);
+  if (!free.length) {
+    showSheet("Создать команду", el("p", "sheet-caption", "Ты уже состоишь в командах на все доступные даты."),
+      button("Мои команды", "primary", () => {
+        sheet.close();
+        openTeamList("mine");
+      }));
     return;
   }
-  const profileResort = home.profile.resort;
-  const resort = resortGroup(profileResort);
-  const zones = Object.entries(resort?.zones || {});
-  const draft = {date: teamList.first_date, level: null, title: "", capacity: 4,
-    resort: zones.length && profileResort === resort.all ? "" : profileResort};
-  function chooseFilters() {
-    const zone = zones.length ? el("select", "") : null;
-    if (zone) {
-      zone.required = true;
-      zone.append(new Option("Выбрать зону", ""), ...zones.map(([code, name]) => new Option(name, code)));
-      zone.value = draft.resort;
+  const selected = free.find(day => day.value === teamFilters.date) || free[0];
+  const zone = [teamSearchResort(), profile].find(code => group?.zones[code]);
+  const draft = {date: selected.value, resort: zones.length ? zone || "" : profile,
+    capacity: 4, level: teamFilters.level || null};
+  const form = el("form", "team-builder");
+  const fields = el("div", "builder-scroll");
+  const location = el("p", "builder-place", group?.name || options.resort[profile]);
+  location.prepend(icon("pin"));
+  fields.append(location);
+
+  const days = el("div", "builder-days");
+  for (const day of dates.slice(0, 2)) {
+    const choice = button(day.label, "builder-day", () => {
+      draft.date = day.value;
+      update();
+    });
+    choice.dataset.date = day.value;
+    choice.disabled = day.busy;
+    choice.append(el("small", "", day.busy ? "В команде" : day.pretty));
+    days.append(choice);
+  }
+  const more = el("label", "builder-day");
+  const caption = el("span", "", "Другая дата");
+  const otherDate = el("small", "");
+  const calendar = el("select", "");
+  calendar.setAttribute("aria-label", "Другая дата катания");
+  const blank = new Option("Выбрать дату", "");
+  blank.disabled = true;
+  calendar.append(blank);
+  for (const day of dates.slice(2)) {
+    const option = new Option(day.label + ", " + day.pretty + (day.busy ? " · в команде" : ""), day.value);
+    option.disabled = day.busy;
+    calendar.append(option);
+  }
+  calendar.disabled = dates.slice(2).every(day => day.busy);
+  calendar.onchange = () => {
+    draft.date = calendar.value;
+    update();
+  };
+  more.append(caption, otherDate, calendar);
+  days.append(more);
+  fields.append(days);
+
+  const preferences = el("div", "builder-settings");
+  if (zones.length) {
+    const select = el("select", "");
+    const placeholder = new Option("Выбрать", "");
+    placeholder.disabled = true;
+    select.append(placeholder, ...zones.map(([id, label]) => new Option(label, id)));
+    select.value = draft.resort;
+    select.onchange = () => {
+      draft.resort = select.value;
+      update();
+    };
+    preferences.append(builderSetting("Зона катания", "peak", select));
+  }
+  const level = teamLevelSelect(draft.level || "", "Любой");
+  level.onchange = () => {
+    draft.level = level.value || null;
+    update();
+  };
+  preferences.append(builderSetting("Уровень", "level", level));
+  fields.append(preferences);
+
+  const sizes = el("div", "builder-sizes");
+  sizes.setAttribute("role", "group");
+  sizes.setAttribute("aria-label", "Размер команды вместе с тобой");
+  for (let count = 2; count <= 6; count++) {
+    sizes.append(button(String(count), "builder-size", () => {
+      draft.capacity = count;
+      update();
+    }));
+  }
+  const heading = el("div", "builder-heading", "Участники");
+  heading.append(el("small", "", "Включая тебя"));
+  const name = el("input", "builder-name");
+  name.maxLength = 48;
+  name.enterKeyHint = "done";
+  name.setAttribute("aria-label", "Название команды");
+  name.placeholder = "Катаемся вместе";
+  name.oninput = () => { error.textContent = ""; };
+  const title = el("label", "builder-heading", "Название");
+  title.htmlFor = name.id = "team-name";
+  title.append(el("small", "", "Необязательно"));
+  fields.append(heading, sizes, title, name);
+
+  const error = el("p", "builder-error");
+  error.setAttribute("role", "alert");
+  const create = el("button", "primary", "Создать команду");
+  create.type = "submit";
+  function update() {
+    error.textContent = "";
+    for (const choice of days.querySelectorAll("button")) {
+      choice.setAttribute("aria-pressed", String(choice.dataset.date === draft.date));
     }
-    const date = el("input", "");
-    date.type = "date";
-    date.required = true;
-    date.min = teamList.first_date;
-    date.max = teamList.last_date;
-    date.value = draft.date;
-    const level = teamLevelSelect(draft.level || "", "Любой");
-    const next = button("Дальше", "primary", () => {
-      if (zone && !zone.checkValidity()) return void zone.reportValidity();
-      if (!date.value || !date.checkValidity()) return void date.reportValidity();
-      Object.assign(draft, {resort: zone?.value || profileResort, date: date.value, level: level.value || null});
-      chooseSize();
-    });
-    const location = [el("p", "sheet-caption", resort?.name || options.resort[profileResort])];
-    if (zone) location.push(teamFields("Зона катания", zone));
-    showSheet("Новая команда · 1/2", ...location,
-      teamFields("Дата катания", date), teamFields("Уровень команды", level), next);
+    const other = dates.slice(2).find(day => day.value === draft.date);
+    more.classList.toggle("selected", Boolean(other));
+    calendar.value = other?.value || "";
+    caption.textContent = other?.label || "Другая дата";
+    otherDate.textContent = other?.pretty || "";
+    if (!other) otherDate.append(icon("date"));
+    for (const choice of sizes.children) {
+      choice.setAttribute("aria-pressed", String(Number(choice.textContent) === draft.capacity));
+    }
+    create.disabled = !draft.resort;
+    create.textContent = draft.resort ? "Создать команду" : "Выбери зону катания";
   }
-  function chooseSize() {
-    const name = el("input", "");
-    name.maxLength = 48;
-    name.placeholder = "Катаемся вместе";
-    name.value = draft.title;
-    const count = el("select", "");
-    for (let size = 2; size <= 6; size++) count.append(new Option(String(size), String(size)));
-    count.value = String(draft.capacity);
-    const back = button("← Назад", "text-button picker-back", () => {
-      Object.assign(draft, {title: name.value.trim(), capacity: Number(count.value)});
-      backSheet();
-    });
-    const create = button("Создать комнату", "primary", async () => {
-      Object.assign(draft, {title: name.value.trim(), capacity: Number(count.value)});
-      create.disabled = true;
-      try { await teamOperation(null, null, draft, () => sheet.close()); }
-      finally { create.disabled = false; }
-    });
-    showSheet("Новая команда · 2/2", back, el("p", "sheet-caption", options.resort[draft.resort]),
-      teamFields("Название комнаты", name),
-      teamFields("Участников вместе с тобой", count), create);
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (create.disabled || teamWriting) return;
+    name.blur();
+    error.textContent = "";
+    create.disabled = true;
+    fields.inert = true;
+    create.textContent = "Создаём…";
+    try {
+      await teamOperation(null, null, {...draft, title: name.value.trim()}, () => {
+        if (form.isConnected && sheet.open) sheet.close();
+      }, message => { error.textContent = message; });
+    } finally {
+      fields.inert = false;
+      create.disabled = false;
+      create.textContent = "Создать команду";
+    }
+  };
+  form.append(fields, error, create);
+  update();
+  showSheet("Создать команду", form);
+}
+
+function builderSetting(label, symbol, select) {
+  const row = el("label", "builder-setting");
+  select.setAttribute("aria-label", label);
+  row.append(icon(symbol), el("span", "", label), select, icon("chevronNext"));
+  return row;
+}
+
+function teamDates() {
+  const dates = [];
+  const busy = new Set(teamList.mine.filter(room => room.state !== "closed").map(room => room.date));
+  const day = new Date(teamList.first_date + "T12:00:00Z");
+  while (day.toISOString().slice(0, 10) <= teamList.last_date) {
+    const value = day.toISOString().slice(0, 10);
+    const label = ["Сегодня", "Завтра"][dates.length] || day.toLocaleDateString("ru-RU", {weekday: "long", timeZone: "UTC"});
+    const pretty = day.toLocaleDateString("ru-RU", {day: "numeric", month: "short", timeZone: "UTC"});
+    dates.push({value, label, pretty, busy: busy.has(value)});
+    day.setUTCDate(day.getUTCDate() + 1);
   }
-  chooseFilters();
+  return dates;
 }
 
 function hasTeamChat(room) {
@@ -3484,6 +3681,7 @@ async function openTab(destination, data, section) {
 
 async function act(action, person, extra = {}) {
   if (loading) return;
+  const directory = sheet.open && sheet.querySelector(".friend-directory");
   stopRefresh();
   const payload = {action, target: person?.public_id, ...extra};
   if (person?.invite_token) payload.invite = person.invite_token;
@@ -3505,7 +3703,7 @@ async function act(action, person, extra = {}) {
   })().then(data => ({data}), error => ({error}));
   try {
     if (animation) await animation.finished.catch(() => {});
-    sheet.close();
+    if (!directory) sheet.close();
     if (advance) {
       pendingSearch = true;
       home = {...previous, candidate: previous.next_candidate || null, next_candidate: null};
@@ -3536,7 +3734,8 @@ async function act(action, person, extra = {}) {
         resort: "Курорт обновлён", request_friend: requestMessage, accept_friend: "Вы теперь в друзьях",
         decline_friend: "Запрос отклонён", remove_friend: "Райдер убран из друзей",
         dismiss_teammate: "Райдер скрыт из возможных друзей"};
-      if (messages[action]) toast(messages[action]);
+      if (directory?.isConnected && sheet.open) fillFriends(directory, messages[action]);
+      else if (messages[action]) toast(messages[action]);
     }
   } catch (error) {
     animation?.cancel();
@@ -3544,6 +3743,10 @@ async function act(action, person, extra = {}) {
     loading = false;
     pendingSearch = false;
     renderHome();
+    if (directory?.isConnected && sheet.open) {
+      fillFriends(directory, error.message || "Не удалось выполнить действие.", true);
+      return;
+    }
     sheet.close();
     toast(isConnectionError(error) ? "Сервер отвечает долго. Проверяем состояние." : error.message);
     if (error.status === 409 || isConnectionError(error)) {

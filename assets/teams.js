@@ -132,7 +132,7 @@ async function openTeamInviteLink(data, token) {
   }
 }
 
-async function teamOperation(id, operation, payload = {}, onSuccess) {
+async function teamOperation(id, operation, payload = {}, onSuccess, onError = toast) {
   if (teamWriting) return;
   teamWriting = true;
   teamReading = false;
@@ -159,7 +159,7 @@ async function teamOperation(id, operation, payload = {}, onSuccess) {
     drawTeams();
     return data;
   } catch (error) {
-    if (operation !== "seen") toast(error.message || "Не удалось сохранить изменение.");
+    if (operation !== "seen") onError(error.message || "Не удалось сохранить изменение.");
   } finally {
     teamWriting = false;
   }
@@ -188,13 +188,6 @@ function teamSearchResort() {
 
 function teamLevel(level) {
   return options.level[level] || "Любой уровень";
-}
-
-function teamFields(label, input) {
-  const container = el("label", "team-field");
-  input.setAttribute("aria-label", label);
-  container.append(el("span", "", label), input);
-  return container;
 }
 
 function teamLevelSelect(value, anyLabel) {
@@ -228,7 +221,7 @@ function drawTeams() {
 function renderTeamList(area) {
   const heading = el("div", "team-heading");
   heading.append(el("h1", "meetings-title", "Поиск команд"),
-    button("Создать комнату", "round-button team-create", createTeamWizard, "plus"));
+    button("Создать команду", "round-button team-create", showTeamBuilder, "plus"));
   area.append(heading);
   const tabs = el("div", "filters team-tabs");
   for (const [section, label] of [["available", "Поиск"], ["mine", "Мои команды"]]) {
@@ -242,13 +235,8 @@ function renderTeamList(area) {
     const date = el("select", "");
     date.append(new Option("Все даты", ""));
     if (teamList) {
-      for (let offset = 0; offset <= 7; offset++) {
-        const day = new Date(teamList.first_date + "T12:00:00Z");
-        day.setUTCDate(day.getUTCDate() + offset);
-        const value = day.toISOString().slice(0, 10);
-        if (value > teamList.last_date) break;
-        date.append(new Option(offset === 0 ? "Сегодня" : offset === 1 ? "Завтра" : teamDate(value), value));
-      }
+      teamDates().forEach(({value, label}, index) =>
+        date.append(new Option(index < 2 ? label : teamDate(value), value)));
     }
     date.value = teamFilters.date;
     const level = teamLevelSelect(teamFilters.level, "Уровень");
@@ -299,65 +287,184 @@ function renderTeamList(area) {
   }
 }
 
-function createTeamWizard() {
-  if (!teamList) {
-    toast("Подожди, пока загрузятся даты.");
-    void refreshTeams();
+async function showTeamBuilder() {
+  if (!teamList || teamReading || teamError) {
+    const loading = el("p", "sheet-caption", "Проверяем свободные даты…");
+    showSheet("Создать команду", loading);
+    await refreshTeams();
+    if (!loading.isConnected || !sheet.open) return;
+    if (!teamList || teamError) {
+      loading.textContent = teamError || "Не удалось загрузить даты.";
+      $("sheet-body").append(button("Повторить", "choice", () => {
+        sheet.close();
+        void showTeamBuilder();
+      }));
+      return;
+    }
+    sheet.close();
+  }
+  const profile = home.profile.resort;
+  const group = resortGroup(profile);
+  const zones = Object.entries(group?.zones || {});
+  const dates = teamDates();
+  const free = dates.filter(day => !day.busy);
+  if (!free.length) {
+    showSheet("Создать команду", el("p", "sheet-caption", "Ты уже состоишь в командах на все доступные даты."),
+      button("Мои команды", "primary", () => {
+        sheet.close();
+        openTeamList("mine");
+      }));
     return;
   }
-  const profileResort = home.profile.resort;
-  const resort = resortGroup(profileResort);
-  const zones = Object.entries(resort?.zones || {});
-  const draft = {date: teamList.first_date, level: null, title: "", capacity: 4,
-    resort: zones.length && profileResort === resort.all ? "" : profileResort};
-  function chooseFilters() {
-    const zone = zones.length ? el("select", "") : null;
-    if (zone) {
-      zone.required = true;
-      zone.append(new Option("Выбрать зону", ""), ...zones.map(([code, name]) => new Option(name, code)));
-      zone.value = draft.resort;
+  const selected = free.find(day => day.value === teamFilters.date) || free[0];
+  const zone = [teamSearchResort(), profile].find(code => group?.zones[code]);
+  const draft = {date: selected.value, resort: zones.length ? zone || "" : profile,
+    capacity: 4, level: teamFilters.level || null};
+  const form = el("form", "team-builder");
+  const fields = el("div", "builder-scroll");
+  const location = el("p", "builder-place", group?.name || options.resort[profile]);
+  location.prepend(icon("pin"));
+  fields.append(location);
+
+  const days = el("div", "builder-days");
+  for (const day of dates.slice(0, 2)) {
+    const choice = button(day.label, "builder-day", () => {
+      draft.date = day.value;
+      update();
+    });
+    choice.dataset.date = day.value;
+    choice.disabled = day.busy;
+    choice.append(el("small", "", day.busy ? "В команде" : day.pretty));
+    days.append(choice);
+  }
+  const more = el("label", "builder-day");
+  const caption = el("span", "", "Другая дата");
+  const otherDate = el("small", "");
+  const calendar = el("select", "");
+  calendar.setAttribute("aria-label", "Другая дата катания");
+  const blank = new Option("Выбрать дату", "");
+  blank.disabled = true;
+  calendar.append(blank);
+  for (const day of dates.slice(2)) {
+    const option = new Option(day.label + ", " + day.pretty + (day.busy ? " · в команде" : ""), day.value);
+    option.disabled = day.busy;
+    calendar.append(option);
+  }
+  calendar.disabled = dates.slice(2).every(day => day.busy);
+  calendar.onchange = () => {
+    draft.date = calendar.value;
+    update();
+  };
+  more.append(caption, otherDate, calendar);
+  days.append(more);
+  fields.append(days);
+
+  const preferences = el("div", "builder-settings");
+  if (zones.length) {
+    const select = el("select", "");
+    const placeholder = new Option("Выбрать", "");
+    placeholder.disabled = true;
+    select.append(placeholder, ...zones.map(([id, label]) => new Option(label, id)));
+    select.value = draft.resort;
+    select.onchange = () => {
+      draft.resort = select.value;
+      update();
+    };
+    preferences.append(builderSetting("Зона катания", "peak", select));
+  }
+  const level = teamLevelSelect(draft.level || "", "Любой");
+  level.onchange = () => {
+    draft.level = level.value || null;
+    update();
+  };
+  preferences.append(builderSetting("Уровень", "level", level));
+  fields.append(preferences);
+
+  const sizes = el("div", "builder-sizes");
+  sizes.setAttribute("role", "group");
+  sizes.setAttribute("aria-label", "Размер команды вместе с тобой");
+  for (let count = 2; count <= 6; count++) {
+    sizes.append(button(String(count), "builder-size", () => {
+      draft.capacity = count;
+      update();
+    }));
+  }
+  const heading = el("div", "builder-heading", "Участники");
+  heading.append(el("small", "", "Включая тебя"));
+  const name = el("input", "builder-name");
+  name.maxLength = 48;
+  name.enterKeyHint = "done";
+  name.setAttribute("aria-label", "Название команды");
+  name.placeholder = "Катаемся вместе";
+  name.oninput = () => { error.textContent = ""; };
+  const title = el("label", "builder-heading", "Название");
+  title.htmlFor = name.id = "team-name";
+  title.append(el("small", "", "Необязательно"));
+  fields.append(heading, sizes, title, name);
+
+  const error = el("p", "builder-error");
+  error.setAttribute("role", "alert");
+  const create = el("button", "primary", "Создать команду");
+  create.type = "submit";
+  function update() {
+    error.textContent = "";
+    for (const choice of days.querySelectorAll("button")) {
+      choice.setAttribute("aria-pressed", String(choice.dataset.date === draft.date));
     }
-    const date = el("input", "");
-    date.type = "date";
-    date.required = true;
-    date.min = teamList.first_date;
-    date.max = teamList.last_date;
-    date.value = draft.date;
-    const level = teamLevelSelect(draft.level || "", "Любой");
-    const next = button("Дальше", "primary", () => {
-      if (zone && !zone.checkValidity()) return void zone.reportValidity();
-      if (!date.value || !date.checkValidity()) return void date.reportValidity();
-      Object.assign(draft, {resort: zone?.value || profileResort, date: date.value, level: level.value || null});
-      chooseSize();
-    });
-    const location = [el("p", "sheet-caption", resort?.name || options.resort[profileResort])];
-    if (zone) location.push(teamFields("Зона катания", zone));
-    showSheet("Новая команда · 1/2", ...location,
-      teamFields("Дата катания", date), teamFields("Уровень команды", level), next);
+    const other = dates.slice(2).find(day => day.value === draft.date);
+    more.classList.toggle("selected", Boolean(other));
+    calendar.value = other?.value || "";
+    caption.textContent = other?.label || "Другая дата";
+    otherDate.textContent = other?.pretty || "";
+    if (!other) otherDate.append(icon("date"));
+    for (const choice of sizes.children) {
+      choice.setAttribute("aria-pressed", String(Number(choice.textContent) === draft.capacity));
+    }
+    create.disabled = !draft.resort;
+    create.textContent = draft.resort ? "Создать команду" : "Выбери зону катания";
   }
-  function chooseSize() {
-    const name = el("input", "");
-    name.maxLength = 48;
-    name.placeholder = "Катаемся вместе";
-    name.value = draft.title;
-    const count = el("select", "");
-    for (let size = 2; size <= 6; size++) count.append(new Option(String(size), String(size)));
-    count.value = String(draft.capacity);
-    const back = button("← Назад", "text-button picker-back", () => {
-      Object.assign(draft, {title: name.value.trim(), capacity: Number(count.value)});
-      backSheet();
-    });
-    const create = button("Создать комнату", "primary", async () => {
-      Object.assign(draft, {title: name.value.trim(), capacity: Number(count.value)});
-      create.disabled = true;
-      try { await teamOperation(null, null, draft, () => sheet.close()); }
-      finally { create.disabled = false; }
-    });
-    showSheet("Новая команда · 2/2", back, el("p", "sheet-caption", options.resort[draft.resort]),
-      teamFields("Название комнаты", name),
-      teamFields("Участников вместе с тобой", count), create);
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (create.disabled || teamWriting) return;
+    name.blur();
+    error.textContent = "";
+    create.disabled = true;
+    fields.inert = true;
+    create.textContent = "Создаём…";
+    try {
+      await teamOperation(null, null, {...draft, title: name.value.trim()}, () => {
+        if (form.isConnected && sheet.open) sheet.close();
+      }, message => { error.textContent = message; });
+    } finally {
+      fields.inert = false;
+      create.disabled = false;
+      create.textContent = "Создать команду";
+    }
+  };
+  form.append(fields, error, create);
+  update();
+  showSheet("Создать команду", form);
+}
+
+function builderSetting(label, symbol, select) {
+  const row = el("label", "builder-setting");
+  select.setAttribute("aria-label", label);
+  row.append(icon(symbol), el("span", "", label), select, icon("chevronNext"));
+  return row;
+}
+
+function teamDates() {
+  const dates = [];
+  const busy = new Set(teamList.mine.filter(room => room.state !== "closed").map(room => room.date));
+  const day = new Date(teamList.first_date + "T12:00:00Z");
+  while (day.toISOString().slice(0, 10) <= teamList.last_date) {
+    const value = day.toISOString().slice(0, 10);
+    const label = ["Сегодня", "Завтра"][dates.length] || day.toLocaleDateString("ru-RU", {weekday: "long", timeZone: "UTC"});
+    const pretty = day.toLocaleDateString("ru-RU", {day: "numeric", month: "short", timeZone: "UTC"});
+    dates.push({value, label, pretty, busy: busy.has(value)});
+    day.setUTCDate(day.getUTCDate() + 1);
   }
-  chooseFilters();
+  return dates;
 }
 
 function hasTeamChat(room) {

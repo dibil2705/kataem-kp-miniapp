@@ -155,6 +155,8 @@ async function refreshMessageNotices() {
     updateMessageBadge();
     const content = sheet.open && sheet.querySelector(".notification-list");
     if (content) fillNotifications(content);
+    const directory = sheet.open && sheet.querySelector(".friend-directory");
+    if (directory) fillFriends(directory);
     if (tab === "meetings" && meetingSection !== "history" && !directThread && !sheet.open) renderHome();
   } catch { /* The next refresh will retry without interrupting the current screen. */ }
   finally { refreshingMessageNotices = false; }
@@ -354,45 +356,133 @@ function showFriendRequest(person) {
 }
 
 function showFriends() {
-  const requests = el("div", "friends-list");
-  for (const person of home.friend_requests || []) {
-    requests.append(button("Запрос от " + person.name, "sheet-action", () => showFriendRequest(person)));
+  const panel = el("div", "friend-directory");
+  const tabs = el("div", "notice-filters");
+  tabs.setAttribute("role", "group");
+  tabs.setAttribute("aria-label", "Разделы друзей");
+  const search = el("input", "friend-search");
+  search.type = "search";
+  search.placeholder = "Поиск по имени";
+  search.setAttribute("aria-label", search.placeholder);
+  const list = el("div", "friend-feed");
+  const status = el("p", "friend-result");
+  status.setAttribute("role", "status");
+  const invite = button("Пригласить друзей", "primary directory-invite", () => {
+    showInvite();
+    $("sheet-body").prepend(button("← К друзьям", "text-button picker-back", backSheet));
+  });
+  invite.prepend(icon("share"));
+  panel.append(tabs, search, list, status, invite);
+  for (const [id, label] of [["friends", "Мои"], ["requests", "Заявки"], ["possible", "Возможные"]]) {
+    const control = button(label, "notice-filter", () => {
+      if (panel.dataset.section === id) return;
+      panel.dataset.section = id;
+      search.value = "";
+      list.scrollTop = 0;
+      fillFriends(panel);
+    });
+    control.dataset.id = id;
+    if (id === "possible") control.setAttribute("aria-label", "Возможные друзья");
+    tabs.append(control);
   }
-  const rows = el("div", "friends-list");
-  for (const person of home.friends || []) {
-    const row = button("", "friend-row", () => showFriend(person));
-    const text = el("div", "meeting-text");
-    text.append(el("strong", "", person.name),
-      el("span", "", person.friend_source === "invite" ? "По твоему приглашению" : options.resort[person.resort]));
-    row.append(portrait(person, true), text, icon("arrow"));
-    rows.append(row);
-  }
-  const invite = button("Пригласить друзей", "choice", showInvite);
-  const content = requests.childElementCount ? [requests] : [];
-  if (rows.childElementCount) content.push(rows);
-  else if (!content.length) content.push(el("p", "sheet-caption",
-    "Добавляй райдеров из анкет или приглашай друзей по ссылке."));
-  const possible = button("Возможные друзья", "choice", showPossibleFriends);
-  possible.append(icon("chevronNext"));
-  showSheet("Друзья", possible, ...content, invite);
+  search.oninput = () => {
+    list.scrollTop = 0;
+    fillFriends(panel);
+  };
+  panel.dataset.section = home.friend_requests?.length ? "requests" : "friends";
+  fillFriends(panel);
+  showSheet("Друзья", panel);
+  void refreshHome(true, true, {allowSheet: true}).then(() => {
+    if (sheet.open && panel.isConnected) fillFriends(panel);
+  });
 }
 
-function showPossibleFriends() {
-  const back = button("← К друзьям", "text-button picker-back", backSheet);
-  const rows = el("div", "friends-list");
-  for (const person of home.possible_friends || []) {
-    const row = button("", "friend-row", () => showTeammate(person));
-    const text = el("div", "meeting-text");
-    text.append(el("strong", "", person.name), el("span", "", "Из прошлой команды"));
-    row.append(portrait(person, true), text, icon("arrow"));
-    rows.append(row);
+function fillFriends(panel, message = "", failed = false) {
+  const section = panel.dataset.section;
+  const requests = home.friend_requests || [];
+  const incoming = new Set(requests.map(person => person.public_id));
+  const groups = {
+    friends: home.friends || [],
+    requests,
+    possible: (home.possible_friends || []).filter(person => !incoming.has(person.public_id)),
+  };
+  const people = groups[section];
+  const status = panel.querySelector(".friend-result");
+  status.textContent = message;
+  status.classList.toggle("failed", failed);
+  for (const tab of panel.querySelectorAll(".notice-filter")) {
+    tab.setAttribute("aria-pressed", String(tab.dataset.id === section));
+    tab.querySelector("small")?.remove();
+    const count = groups[tab.dataset.id].length;
+    if (count && tab.dataset.id !== "possible") tab.append(el("small", "", count > 99 ? "99+" : String(count)));
   }
-  showSheet("Возможные друзья", back, rows.childElementCount ? rows
-    : el("p", "sheet-caption", "Здесь появятся райдеры из прошлых команд."));
+  const search = panel.querySelector(".friend-search");
+  search.hidden = people.length < 6 && !search.value;
+  const query = search.value.trim().toLowerCase();
+  const list = panel.querySelector(".friend-feed");
+  const scroll = list.scrollTop;
+  const rows = people.filter(person => person.name.toLowerCase().includes(query))
+    .map(person => directoryRow(person, section));
+  if (!rows.length) {
+    const [title, hint] = query ? ["Никого не нашли", "Попробуй другое имя."] : {
+      friends: ["Здесь будут твои друзья", "Пригласи друзей в Stoker или добавь тех, с кем уже катался."],
+      requests: ["Новых заявок нет", "Здесь появятся запросы в друзья."],
+      possible: ["Пока нет рекомендаций", "После катания здесь появятся участники твоей команды."],
+    }[section];
+    const empty = el("div", "notice-empty");
+    empty.append(icon(section === "requests" ? "personPlus" : "people"), el("strong", "", title), el("p", "", hint));
+    rows.push(empty);
+  }
+  for (const frame of list.querySelectorAll(".avatar")) {
+    portraitObserver?.unobserve(frame);
+    lazyPortraits.delete(frame);
+  }
+  list.replaceChildren(...rows);
+  list.scrollTop = scroll;
+}
+
+function directoryRow(person, section) {
+  const row = el("div", "directory-row");
+  const open = button("", "directory-profile", () => {
+    if (section === "requests") {
+      showFriendRequest(person);
+      $("sheet-body").prepend(button("← К друзьям", "text-button picker-back", backSheet));
+    } else if (section === "possible") showTeammate(person);
+    else showFriend(person);
+  });
+  const label = el("span", "notice-copy");
+  const sent = home.sent_friend_requests?.includes(person.public_id);
+  const resort = resortGroup(person.resort);
+  const location = resort?.all === person.resort ? resort.name : options.resort[person.resort];
+  const subtitle = section === "possible" ? (sent ? "Запрос отправлен" : "Из прошлой команды")
+    : person.friend_source === "invite" ? "По твоему приглашению" : location;
+  label.append(el("strong", "", person.name), el("span", "", subtitle));
+  open.append(portrait(person, true), label);
+  row.append(open);
+  const quickAction = (title, action, symbol, kind = "") => {
+    const control = button(title + " · " + person.name, "directory-action friend-decision " + kind,
+      () => act(action, person), symbol);
+    row.append(control);
+  };
+  if (section === "requests") {
+    quickAction("Отклонить", "decline_friend", "pass");
+    quickAction("Принять", "accept_friend", "check", "directory-confirm");
+  } else if (section === "possible") {
+    quickAction("Скрыть", "dismiss_teammate", "pass");
+    if (!sent) quickAction("Добавить в друзья", "request_friend", "personPlus", "directory-confirm");
+  } else {
+    const match = home.matches.find(item => item.public_id === person.public_id);
+    if (match) row.append(button("Написать · " + person.name, "directory-action", () => {
+      sheet.close();
+      openDirectChat(match);
+    }, "send"));
+    else open.append(icon("chevronNext"));
+  }
+  return row;
 }
 
 function showTeammate(person) {
-  const back = button("← К возможным друзьям", "text-button picker-back", backSheet);
+  const back = button("← К друзьям", "text-button picker-back", backSheet);
   const content = el("div", "friend-preview");
   content.append(portrait(person), details(person, profileMenuButton(person)), friendButton(person));
   showSheet("Профиль райдера", back, content);

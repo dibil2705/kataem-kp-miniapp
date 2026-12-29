@@ -993,6 +993,7 @@ async function openTab(destination, data, section) {
 
 async function act(action, person, extra = {}) {
   if (loading) return;
+  const directory = sheet.open && sheet.querySelector(".friend-directory");
   stopRefresh();
   const payload = {action, target: person?.public_id, ...extra};
   if (person?.invite_token) payload.invite = person.invite_token;
@@ -1014,7 +1015,7 @@ async function act(action, person, extra = {}) {
   })().then(data => ({data}), error => ({error}));
   try {
     if (animation) await animation.finished.catch(() => {});
-    sheet.close();
+    if (!directory) sheet.close();
     if (advance) {
       pendingSearch = true;
       home = {...previous, candidate: previous.next_candidate || null, next_candidate: null};
@@ -1045,7 +1046,8 @@ async function act(action, person, extra = {}) {
         resort: "Курорт обновлён", request_friend: requestMessage, accept_friend: "Вы теперь в друзьях",
         decline_friend: "Запрос отклонён", remove_friend: "Райдер убран из друзей",
         dismiss_teammate: "Райдер скрыт из возможных друзей"};
-      if (messages[action]) toast(messages[action]);
+      if (directory?.isConnected && sheet.open) fillFriends(directory, messages[action]);
+      else if (messages[action]) toast(messages[action]);
     }
   } catch (error) {
     animation?.cancel();
@@ -1053,6 +1055,10 @@ async function act(action, person, extra = {}) {
     loading = false;
     pendingSearch = false;
     renderHome();
+    if (directory?.isConnected && sheet.open) {
+      fillFriends(directory, error.message || "Не удалось выполнить действие.", true);
+      return;
+    }
     sheet.close();
     toast(isConnectionError(error) ? "Сервер отвечает долго. Проверяем состояние." : error.message);
     if (error.status === 409 || isConnectionError(error)) {

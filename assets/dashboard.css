@@ -69,12 +69,11 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  min-height: 36px;
-  padding: 6px 12px;
-  border-radius: 22px;
-  border: 1px solid #ffffff50;
+  min-height: 42px;
+  padding: 0;
+  border: 0;
   color: #fff;
-  background: #07090c66;
+  background: transparent;
   text-shadow: 0 1px 5px #0009;
   font-size: 13px;
   font-weight: 650;
@@ -90,14 +89,14 @@
 }
 
 .dashboard-routes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 12px 0; }
-.dashboard-route, .dashboard-invite {
+.dashboard-route {
   border: 1px solid var(--border);
   background: var(--panel);
   color: #f7f7f8;
   text-align: left;
 }
-.dashboard-bar button:active, .dashboard-location:active, .dashboard-route:active,
-.dashboard-invite:active { border-color: var(--accent); }
+.dashboard-bar button:active, .dashboard-route:active { border-color: var(--accent); }
+.dashboard-location:active, .dashboard-invite:active { opacity: .7; }
 .dashboard-route {
   display: flex;
   flex-direction: column;
@@ -109,6 +108,9 @@
 }
 .dashboard-route strong { font-size: clamp(14px, 4vw, 17px); line-height: 1.18; }
 .dashboard-invite {
+  border: 0;
+  background: transparent;
+  color: #f7f7f8;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -122,17 +124,16 @@
 }
 #home .dashboard-invite svg { width: 18px; height: 18px; }
 
-#sheet[open]:has(.notification-list) {
+#sheet[open]:has(.notification-list, .friend-directory, .team-builder) {
   display: flex;
   flex-direction: column;
   overflow: hidden;
   background: #101012;
   padding-bottom: max(14px, env(safe-area-inset-bottom));
 }
-#sheet:has(.notification-list) .sheet-header { margin-bottom: 12px; }
-#sheet:has(.notification-list) #sheet-body { min-height: 0; grid-template-columns: minmax(0, 1fr); }
-#sheet:has(.notification-list)::backdrop { background: #000b; backdrop-filter: blur(5px); }
-.notification-list { display: flex; flex-direction: column; min-height: 0; }
+#sheet:has(.notification-list, .friend-directory, .team-builder) .sheet-header { margin-bottom: 12px; }
+#sheet:has(.notification-list, .friend-directory, .team-builder) #sheet-body { min-height: 0; grid-template-columns: minmax(0, 1fr); }
+.notification-list, .friend-directory, .team-builder { display: flex; flex-direction: column; min-height: 0; }
 .notice-filters {
   display: flex;
   padding: 3px;
@@ -272,6 +273,69 @@
 .room-count { display: flex; align-items: center; gap: 5px; white-space: nowrap; color: #ccc; font-size: 13px; }
 #home .room-count svg { width: 15px; height: 15px; }
 
+.friend-directory .notice-filter {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  padding: 0 3px;
+}
+.friend-directory .notice-filter small { font-size: 11px; opacity: .8; }
+.friend-directory [data-id="requests"] small {
+  min-width: 17px;
+  padding: 2px 4px;
+  color: #fff;
+  background: #c93736;
+  opacity: 1;
+  border-radius: 12px;
+}
+.friend-search {
+  width: 100%;
+  min-height: 42px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 13px;
+  background: #202023;
+  color: white;
+  font-size: 16px;
+}
+.friend-feed { overflow-y: auto; overscroll-behavior: contain; max-height: 48dvh; }
+.directory-row, .directory-profile {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.directory-row + .directory-row { border-top: 1px solid #28282c; }
+.directory-profile {
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  color: #fff;
+  background: transparent;
+  text-align: left;
+}
+.directory-profile .avatar { width: 48px; height: 48px; flex: none; font-size: 18px; }
+#home .directory-profile > svg { width: 17px; color: #929298; }
+.directory-action {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  color: #eee;
+  background: #252528;
+  border: 1px solid #37373b;
+  border-radius: 50%;
+}
+#home .directory-action svg, #home .directory-invite svg { width: 18px; height: 18px; }
+.directory-action.directory-confirm { color: #101012; background: #fff; }
+.directory-action:disabled, .directory-action:active { opacity: .5; }
+.directory-invite { margin-top: 12px; gap: 8px; font-size: 15px; }
+.friend-result { margin: 8px 0 0; color: #a4e7ca; font-size: 13px; text-align: center; }
+.friend-result.failed { color: var(--danger); }
+.friend-result:empty { display: none; }
 .friend-row {
   display: flex;
   gap: 10px;

@@ -258,6 +258,12 @@ button.meeting-link { border: 0; padding: 0; background: transparent; color: inh
   touch-action: pan-y;
 }
 #sheet::backdrop { background: #000a; }
+/* Blur only the page layers. Some WebViews don't filter the native dialog backdrop. */
+#app:has(#sheet[open]) :is(.topbar, #view, .dock) { filter: blur(6px); }
+@media (prefers-reduced-transparency: reduce) {
+  #app:has(#sheet[open]) :is(.topbar, #view, .dock) { filter: none; }
+  #sheet::backdrop { background: #000d; }
+}
 .sheet-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 19px; }
 #close-sheet { font-size: 25px; }
 #sheet-body { display: grid; gap: 10px; }
