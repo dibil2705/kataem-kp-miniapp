@@ -1,5 +1,5 @@
 window.MINI_APP_API_BASE = "https://elza-hillier-jayde.ngrok-free.dev";
-window.MINI_APP_API_FALLBACK = "https://4d43579a527c2b.app.lhr.life";
+window.MINI_APP_API_FALLBACK = "https://a5e434431d6b82.app.lhr.life";
 window.MINI_APP_API_MANIFEST = "https://api.github.com/repos/dibil2705/kataem-kp-miniapp/contents/assets/connection.json?ref=main";
 ;
 const $ = (id) => document.getElementById(id);
@@ -652,17 +652,16 @@ function renderDashboard() {
   const activeLocation = button(zone || group?.name || "Выбрать курорт", "dashboard-location", showResortPicker);
   if (group && zone && group.name !== zone) activeLocation.title = group.name + " · " + zone;
   activeLocation.prepend(icon("pin"));
-  const title = el("h1", "dashboard-title", "Найди компанию для катания на лыжах и сноуборде");
+  const title = el("h1", "dashboard-title", "Найди компанию\nдля катания на\nлыжах и сноуборде");
   hero.append(activeLocation, title);
 
   const routes = el("div", "dashboard-routes");
   routes.append(
-    dashboardRoute("Поиск команд", "Комнаты для групповых выездов", "people", () => openTab("rooms")),
-    dashboardRoute("Поиск райдеров", "Анкеты и взаимные отклики", "like", () => openTab("search"))
+    dashboardRoute("Поиск команд", "people", () => openTab("rooms")),
+    dashboardRoute("Поиск райдеров", "like", () => openTab("search"))
   );
   const invite = button("Пригласить друзей", "dashboard-invite", showInvite);
   invite.prepend(icon("share"));
-  invite.append(icon("arrow"));
   view.append(bar, hero, routes, invite);
   updateDashboardNotificationBadge();
 }
@@ -674,11 +673,9 @@ function updateDashboardNotificationBadge() {
     || home.group_dialogs?.some(room => room.unread) || home.profile.until < home.today);
 }
 
-function dashboardRoute(title, subtitle, symbol, onClick) {
+function dashboardRoute(title, symbol, onClick) {
   const control = button("", "dashboard-route", onClick);
-  const row = el("div", "dashboard-route-icons");
-  row.append(icon(symbol), icon("arrow"));
-  control.append(row, el("strong", "", title), el("span", "", subtitle));
+  control.append(icon(symbol), el("strong", "", title));
   return control;
 }
 
@@ -1494,7 +1491,7 @@ function chatLog(label) {
   return log;
 }
 
-function renderChatMessages(log, confirmed, emptyText, {scrollPosition, outbox}) {
+function renderChatMessages(log, confirmed, emptyText, {scrollPosition, outbox, members = [], companion, openSender}) {
   const keys = new Set(confirmed.filter(item => item.self && item.client_key).map(item => item.client_key));
   outbox.pending = outbox.pending.filter(item => {
     if (!keys.has(item.client_key)) return true;
@@ -1503,13 +1500,17 @@ function renderChatMessages(log, confirmed, emptyText, {scrollPosition, outbox})
     return false;
   });
   const items = [...confirmed, ...outbox.pending];
-  const signature = JSON.stringify(items.map(({controller, timer, ...item}) => item));
+  const avatars = (companion ? [companion] : members).map(person =>
+    [person.public_id, person.name, person.media, person.media_version]);
+  const signature = JSON.stringify([avatars, items.map(({controller, timer, ...item}) => item)]);
   if (signature === log.dataset.messages) return;
   const initial = log.dataset.messages === undefined;
   const atBottom = isChatAtLatest(log);
   const previousLast = log.lastElementChild?.dataset.messageId;
   log.dataset.messages = signature;
-  const messages = items.map(item => {
+  const messages = [];
+  let run;
+  for (const item of items) {
     const system = item.kind === "leave";
     const bubble = el("article", system ? "team-system-message" : "team-message" + (item.self ? " own" : ""));
     bubble.dataset.messageId = item.client_key || item.id;
@@ -1534,8 +1535,24 @@ function renderChatMessages(log, confirmed, emptyText, {scrollPosition, outbox})
       meta.append(status);
     }
     bubble.append(meta);
-    return bubble;
-  });
+    if (system || item.self) {
+      run = null;
+      messages.push(bubble);
+      continue;
+    }
+    const sender = companion || members.find(person => person.public_id === item.sender_id);
+    const key = sender?.public_id || item.sender_id || item.id;
+    if (run?.key !== key) {
+      const row = el("div", "incoming-run");
+      const avatar = sender ? button("", "chat-avatar", () => openSender(sender)) : el("span", "chat-avatar");
+      if (sender) avatar.setAttribute("aria-label", "Профиль · " + sender.name);
+      avatar.append(portrait(sender || {name: item.name || "?"}, true));
+      run = {key, stack: el("div", "incoming-stack")};
+      row.append(avatar, run.stack);
+      messages.push(row);
+    }
+    run.stack.append(bubble);
+  }
   log.replaceChildren(...(messages.length ? messages : [el("p", "sheet-caption", emptyText)]));
   const last = items[items.length - 1];
   if (initial && scrollPosition !== null) {
@@ -1960,10 +1977,15 @@ function renderTeamDetail(area) {
   chat.dataset.team = room.id;
   const status = el("p", "sheet-caption team-chat-status");
   status.hidden = true;
+  const finish = button("Завершить набор", "team-finish", () => {
+    if (teamRoom?.id === room.id) finishTeamRecruiting(teamRoom);
+  });
+  finish.prepend(icon("check"));
+  finish.hidden = true;
   const log = chatLog("Сообщения команды");
   const isCurrent = () => tab === "rooms" && teamRoomId === room.id;
   const outbox = chatOutbox(`teams/${room.id}/message`);
-  chat.append(status, el("div", "team-tip-area"), log,
+  chat.append(status, finish, el("div", "team-tip-area"), log,
     messageComposer("Сообщение команде", teamDraft, outbox, {
       ready: () => teamRoom?.id === room.id && hasTeamChat(teamRoom),
       apply(data) {
@@ -1992,7 +2014,8 @@ function teamChatSubtitle(room) {
     return `${room.size} из ${room.capacity} · ${status}`;
   }
   const noun = teamMemberPlural.select(room.size);
-  return room.size + " " + ({one: "участник", few: "участника", many: "участников"}[noun] || "участника");
+  return room.size + " " + ({one: "участник", few: "участника", many: "участников"}[noun] || "участника")
+    + " · Набор завершён";
 }
 
 function updateTeamInfo(info, room) {
@@ -2121,10 +2144,11 @@ function confirmReleaseTeamPlace(room, place) {
 }
 
 function finishTeamRecruiting(room) {
-  if (!room.reserved_count) return teamOperation(room.id, "start");
-  showSheet("Завершить набор?", el("p", "sheet-caption", "Запросы без ответа будут отменены."),
+  const warning = room.reserved_count ? " Запросы без ответа будут отменены." : "";
+  showSheet("Завершить набор?", el("p", "sheet-caption",
+    "Новые участники больше не смогут вступить. Все в команде получат уведомление." + warning),
     button("Завершить набор", "primary", () =>
-      teamOperation(room.id, "start", {release_reservations: true}, () => sheet.close())));
+      teamOperation(room.id, "start", {release_reservations: Boolean(room.reserved_count)}, () => sheet.close())));
 }
 
 async function declineTeamInvitation(room) {
@@ -2164,6 +2188,7 @@ function updateTeamChat(area, room) {
   if (subtitle.textContent !== label) subtitle.textContent = label;
   const status = area.querySelector(".team-chat-status");
   const ready = Boolean(teamRoom);
+  chat.querySelector(".team-finish").hidden = !(ready && room.host && room.state === "open" && room.size >= 2);
   status.textContent = teamError || (ready ? "" : "Загружаем чат…");
   status.hidden = !status.textContent;
   updateComposerSend(chat.querySelector("form"), ready);
@@ -2178,7 +2203,8 @@ function updateTeamChat(area, room) {
 
   const log = area.querySelector(".team-chat-log");
   renderChatMessages(log, room.messages, "Договоритесь, где и во сколько встретитесь.",
-    {scrollPosition: teamChatScroll, outbox: chatOutbox(`teams/${room.id}/message`)});
+    {scrollPosition: teamChatScroll, outbox: chatOutbox(`teams/${room.id}/message`),
+      members: room.members, openSender: member => showTeamMember(room, member)});
   markTeamRead(room);
 }
 
@@ -2240,12 +2266,7 @@ function renderDirectChat() {
   }
   view.append(chatHeader({title: person.name, subtitle: "Профиль райдера", avatar: portrait(person, true),
     backLabel: "К сообщениям", backPage: thread.backPage, back: () => openTab("meetings", undefined, "matches"),
-    openLabel: "Открыть профиль · " + person.name, open: () => {
-      thread.profileBackPage = captureBackPage();
-      thread.profileOpen = true;
-      thread.scrollPosition = view.querySelector(".team-chat-log").scrollTop;
-      renderHome({scroll: true});
-    }}));
+    openLabel: "Открыть профиль · " + person.name, open: openDirectProfile}));
   const chat = el("section", "team-chat direct-thread");
   const status = el("p", "sheet-caption direct-status");
   const log = chatLog("Личные сообщения");
@@ -2274,6 +2295,13 @@ function renderDirectChat() {
   updateDirectChat();
 }
 
+function openDirectProfile() {
+  directThread.profileBackPage = captureBackPage();
+  directThread.profileOpen = true;
+  directThread.scrollPosition = view.querySelector(".team-chat-log").scrollTop;
+  renderHome({scroll: true});
+}
+
 function directRoute(thread, suffix = "") {
   return "dialogs/" + thread.person.public_id + suffix;
 }
@@ -2299,10 +2327,11 @@ function updateDirectChat() {
   status.hidden = !status.textContent;
   updateComposerSend(chat.querySelector("form"), Boolean(thread.data));
   if (!thread.data) return;
+  const summary = home.matches.find(person => person.public_id === thread.person.public_id);
   renderChatMessages(chat.querySelector(".team-chat-log"), thread.data.messages,
     "Договоритесь, когда покатаетесь вместе.",
-    {scrollPosition: thread.scrollPosition, outbox: chatOutbox(directRoute(thread, "/message"))});
-  const summary = home.matches.find(person => person.public_id === thread.person.public_id);
+    {scrollPosition: thread.scrollPosition, outbox: chatOutbox(directRoute(thread, "/message")),
+      companion: summary || thread.person, openSender: openDirectProfile});
   const latest = thread.data.messages.at(-1);
   if (summary && latest && (!summary.last_message_id || summary.last_message_id <= latest.id)) {
     summary.last_message = latest.body;

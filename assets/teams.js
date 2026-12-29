@@ -412,10 +412,15 @@ function renderTeamDetail(area) {
   chat.dataset.team = room.id;
   const status = el("p", "sheet-caption team-chat-status");
   status.hidden = true;
+  const finish = button("Завершить набор", "team-finish", () => {
+    if (teamRoom?.id === room.id) finishTeamRecruiting(teamRoom);
+  });
+  finish.prepend(icon("check"));
+  finish.hidden = true;
   const log = chatLog("Сообщения команды");
   const isCurrent = () => tab === "rooms" && teamRoomId === room.id;
   const outbox = chatOutbox(`teams/${room.id}/message`);
-  chat.append(status, el("div", "team-tip-area"), log,
+  chat.append(status, finish, el("div", "team-tip-area"), log,
     messageComposer("Сообщение команде", teamDraft, outbox, {
       ready: () => teamRoom?.id === room.id && hasTeamChat(teamRoom),
       apply(data) {
@@ -444,7 +449,8 @@ function teamChatSubtitle(room) {
     return `${room.size} из ${room.capacity} · ${status}`;
   }
   const noun = teamMemberPlural.select(room.size);
-  return room.size + " " + ({one: "участник", few: "участника", many: "участников"}[noun] || "участника");
+  return room.size + " " + ({one: "участник", few: "участника", many: "участников"}[noun] || "участника")
+    + " · Набор завершён";
 }
 
 function updateTeamInfo(info, room) {
@@ -573,10 +579,11 @@ function confirmReleaseTeamPlace(room, place) {
 }
 
 function finishTeamRecruiting(room) {
-  if (!room.reserved_count) return teamOperation(room.id, "start");
-  showSheet("Завершить набор?", el("p", "sheet-caption", "Запросы без ответа будут отменены."),
+  const warning = room.reserved_count ? " Запросы без ответа будут отменены." : "";
+  showSheet("Завершить набор?", el("p", "sheet-caption",
+    "Новые участники больше не смогут вступить. Все в команде получат уведомление." + warning),
     button("Завершить набор", "primary", () =>
-      teamOperation(room.id, "start", {release_reservations: true}, () => sheet.close())));
+      teamOperation(room.id, "start", {release_reservations: Boolean(room.reserved_count)}, () => sheet.close())));
 }
 
 async function declineTeamInvitation(room) {
@@ -616,6 +623,7 @@ function updateTeamChat(area, room) {
   if (subtitle.textContent !== label) subtitle.textContent = label;
   const status = area.querySelector(".team-chat-status");
   const ready = Boolean(teamRoom);
+  chat.querySelector(".team-finish").hidden = !(ready && room.host && room.state === "open" && room.size >= 2);
   status.textContent = teamError || (ready ? "" : "Загружаем чат…");
   status.hidden = !status.textContent;
   updateComposerSend(chat.querySelector("form"), ready);
@@ -630,7 +638,8 @@ function updateTeamChat(area, room) {
 
   const log = area.querySelector(".team-chat-log");
   renderChatMessages(log, room.messages, "Договоритесь, где и во сколько встретитесь.",
-    {scrollPosition: teamChatScroll, outbox: chatOutbox(`teams/${room.id}/message`)});
+    {scrollPosition: teamChatScroll, outbox: chatOutbox(`teams/${room.id}/message`),
+      members: room.members, openSender: member => showTeamMember(room, member)});
   markTeamRead(room);
 }
 

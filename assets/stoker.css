@@ -577,9 +577,9 @@ button.meeting-link { border: 0; padding: 0; background: transparent; color: inh
   width: 44px;
   height: 44px;
   padding: 0;
-  border: 1px solid #303033;
+  border: 0;
   border-radius: 50%;
-  background: #101012;
+  background: transparent;
   color: #f0f0f2;
 }
 .dashboard-avatar .avatar { width: 100%; height: 100%; border: 0; }
@@ -611,12 +611,11 @@ button.meeting-link { border: 0; padding: 0; background: transparent; color: inh
   flex-direction: column;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 46px;
-  padding: 17px clamp(16px, 5vw, 23px) 25px;
-  min-height: clamp(252px, 36dvh, 336px);
+  container-type: inline-size;
+  aspect-ratio: 534 / 438;
+  padding: 1.8% 5.2% 9%;
   overflow: hidden;
-  border-radius: 25px;
-  border: 1px solid #ffffff20;
+  border-radius: 18px 18px 0 0;
   background: #18212a;
   isolation: isolate;
 }
@@ -625,20 +624,20 @@ button.meeting-link { border: 0; padding: 0; background: transparent; color: inh
   position: absolute;
   z-index: -1;
   inset: 0;
-  background: linear-gradient(165deg, #0002 8%, #0006 38%, #000e 92%), url("hero.webp") 50% 45% / cover;
-  filter: saturate(.55);
+  background: linear-gradient(#071c3240, #08203927 32%, #010b1566 54%, #000c 80%, #000),
+    url("hero.webp") 50% 47% / cover;
+  filter: saturate(.75);
 }
 .dashboard-location {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  min-height: 36px;
-  padding: 4px 11px;
-  border: 1px solid #ffffff55;
-  border-radius: 25px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
   color: #fff;
-  background: #101319b3;
-  backdrop-filter: blur(7px);
+  background: transparent;
+  text-shadow: 0 1px 5px #0009;
   font-size: 13px;
   font-weight: 650;
   text-align: left;
@@ -646,39 +645,37 @@ button.meeting-link { border: 0; padding: 0; background: transparent; color: inh
 #home .dashboard-location svg { width: 15px; height: 15px; }
 .dashboard-title {
   margin: 0;
-  max-width: 13.5em;
-  font: 690 clamp(22px, 5.85vw, 30px)/1.2 Unbounded, sans-serif;
+  font: 730 clamp(18px, 6vw, 30px)/1.08 Unbounded, sans-serif;
+  font-size: 7.65cqi;
   letter-spacing: -.042em;
-  text-wrap: balance;
+  white-space: pre;
 }
 
 .dashboard-routes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 12px 0; }
 .dashboard-route, .dashboard-invite {
-  border: 1px solid #343438;
-  background: #111113;
+  border: 0;
+  background: #151517;
   color: #f7f7f8;
   text-align: left;
 }
-.dashboard-route:is(:hover, :focus-visible), .dashboard-invite:is(:hover, :focus-visible),
-.dashboard-icon:is(:hover, :focus-visible), .dashboard-avatar:is(:hover, :focus-visible) {
-  border-color: #e2e2e5;
-}
+.dashboard-route:active, .dashboard-invite:active, .dashboard-icon:active { opacity: .7; }
 .dashboard-route {
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  padding: 13px clamp(10px, 3.4vw, 15px) 15px;
-  min-height: 122px;
-  border-radius: 19px;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 15px clamp(10px, 3.4vw, 15px);
+  border-radius: 16px;
 }
-.dashboard-route-icons { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; }
-#home .dashboard-route-icons svg:last-child, #home .dashboard-invite svg:last-child { width: 16px; height: 16px; color: #adadb5; }
 .dashboard-route strong { font-size: clamp(14px, 4vw, 17px); line-height: 1.18; }
-.dashboard-route span { color: #b2b2b9; font-size: 12px; line-height: 1.25; }
 .dashboard-invite {
   display: flex;
   align-items: center;
-  gap: 12px;
+  justify-content: center;
+  background: transparent;
+  color: #c4c4ca;
+  gap: 9px;
   width: 100%;
   padding: 11px 15px;
   min-height: 51px;
@@ -686,7 +683,7 @@ button.meeting-link { border: 0; padding: 0; background: transparent; color: inh
   font-size: 15px;
   font-weight: 650;
 }
-#home .dashboard-invite svg:last-child { margin-left: auto; }
+#home .dashboard-invite svg { width: 18px; height: 18px; }
 
 .resort-field label { display: grid; grid-template-columns: minmax(75px, auto) minmax(0, 1fr); gap: 9px; align-items: center; }
 .resort-field label + label { margin-top: 9px; }
@@ -893,6 +890,23 @@ button.meeting-link { border: 0; padding: 0; background: transparent; color: inh
 }
 .team-content:has(.team-chat), .team-chat { flex: 1; min-height: 0; }
 .team-chat { gap: 8px; }
+.team-finish {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 42px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 14px;
+  background: #19191c;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+}
+#home .team-finish svg { width: 17px; height: 17px; }
+.team-finish:active { opacity: .7; }
 .team-chat.recruiting .team-chat-log {
   border: 1px solid #3b3b40;
   border-radius: 17px;
@@ -926,6 +940,27 @@ button.meeting-link { border: 0; padding: 0; background: transparent; color: inh
 }
 .team-chat-log > * { flex: none; }
 .team-chat-log > :first-child { margin-top: auto; }
+.incoming-run { display: flex; align-items: flex-end; gap: 8px; }
+.incoming-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  max-width: calc(100% - 48px);
+}
+.incoming-stack .team-message { max-width: 100%; }
+.incoming-stack .team-message:not(:first-child) strong { display: none; }
+.chat-avatar {
+  position: sticky;
+  bottom: 0;
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 50%;
+  color: #fff;
+}
+.chat-avatar .avatar { width: 34px; height: 34px; font-size: 15px; background: #29292e; }
 .team-message {
   align-self: flex-start;
   min-width: 0;

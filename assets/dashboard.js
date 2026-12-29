@@ -21,17 +21,16 @@ function renderDashboard() {
   const activeLocation = button(zone || group?.name || "Выбрать курорт", "dashboard-location", showResortPicker);
   if (group && zone && group.name !== zone) activeLocation.title = group.name + " · " + zone;
   activeLocation.prepend(icon("pin"));
-  const title = el("h1", "dashboard-title", "Найди компанию для катания на лыжах и сноуборде");
+  const title = el("h1", "dashboard-title", "Найди компанию\nдля катания на\nлыжах и сноуборде");
   hero.append(activeLocation, title);
 
   const routes = el("div", "dashboard-routes");
   routes.append(
-    dashboardRoute("Поиск команд", "Комнаты для групповых выездов", "people", () => openTab("rooms")),
-    dashboardRoute("Поиск райдеров", "Анкеты и взаимные отклики", "like", () => openTab("search"))
+    dashboardRoute("Поиск команд", "people", () => openTab("rooms")),
+    dashboardRoute("Поиск райдеров", "like", () => openTab("search"))
   );
   const invite = button("Пригласить друзей", "dashboard-invite", showInvite);
   invite.prepend(icon("share"));
-  invite.append(icon("arrow"));
   view.append(bar, hero, routes, invite);
   updateDashboardNotificationBadge();
 }
@@ -43,11 +42,9 @@ function updateDashboardNotificationBadge() {
     || home.group_dialogs?.some(room => room.unread) || home.profile.until < home.today);
 }
 
-function dashboardRoute(title, subtitle, symbol, onClick) {
+function dashboardRoute(title, symbol, onClick) {
   const control = button("", "dashboard-route", onClick);
-  const row = el("div", "dashboard-route-icons");
-  row.append(icon(symbol), icon("arrow"));
-  control.append(row, el("strong", "", title), el("span", "", subtitle));
+  control.append(icon(symbol), el("strong", "", title));
   return control;
 }
 

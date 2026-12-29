@@ -27,12 +27,7 @@ function renderDirectChat() {
   }
   view.append(chatHeader({title: person.name, subtitle: "Профиль райдера", avatar: portrait(person, true),
     backLabel: "К сообщениям", backPage: thread.backPage, back: () => openTab("meetings", undefined, "matches"),
-    openLabel: "Открыть профиль · " + person.name, open: () => {
-      thread.profileBackPage = captureBackPage();
-      thread.profileOpen = true;
-      thread.scrollPosition = view.querySelector(".team-chat-log").scrollTop;
-      renderHome({scroll: true});
-    }}));
+    openLabel: "Открыть профиль · " + person.name, open: openDirectProfile}));
   const chat = el("section", "team-chat direct-thread");
   const status = el("p", "sheet-caption direct-status");
   const log = chatLog("Личные сообщения");
@@ -61,6 +56,13 @@ function renderDirectChat() {
   updateDirectChat();
 }
 
+function openDirectProfile() {
+  directThread.profileBackPage = captureBackPage();
+  directThread.profileOpen = true;
+  directThread.scrollPosition = view.querySelector(".team-chat-log").scrollTop;
+  renderHome({scroll: true});
+}
+
 function directRoute(thread, suffix = "") {
   return "dialogs/" + thread.person.public_id + suffix;
 }
@@ -86,10 +88,11 @@ function updateDirectChat() {
   status.hidden = !status.textContent;
   updateComposerSend(chat.querySelector("form"), Boolean(thread.data));
   if (!thread.data) return;
+  const summary = home.matches.find(person => person.public_id === thread.person.public_id);
   renderChatMessages(chat.querySelector(".team-chat-log"), thread.data.messages,
     "Договоритесь, когда покатаетесь вместе.",
-    {scrollPosition: thread.scrollPosition, outbox: chatOutbox(directRoute(thread, "/message"))});
-  const summary = home.matches.find(person => person.public_id === thread.person.public_id);
+    {scrollPosition: thread.scrollPosition, outbox: chatOutbox(directRoute(thread, "/message")),
+      companion: summary || thread.person, openSender: openDirectProfile});
   const latest = thread.data.messages.at(-1);
   if (summary && latest && (!summary.last_message_id || summary.last_message_id <= latest.id)) {
     summary.last_message = latest.body;

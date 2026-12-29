@@ -300,7 +300,7 @@ function chatLog(label) {
   return log;
 }
 
-function renderChatMessages(log, confirmed, emptyText, {scrollPosition, outbox}) {
+function renderChatMessages(log, confirmed, emptyText, {scrollPosition, outbox, members = [], companion, openSender}) {
   const keys = new Set(confirmed.filter(item => item.self && item.client_key).map(item => item.client_key));
   outbox.pending = outbox.pending.filter(item => {
     if (!keys.has(item.client_key)) return true;
@@ -309,13 +309,17 @@ function renderChatMessages(log, confirmed, emptyText, {scrollPosition, outbox})
     return false;
   });
   const items = [...confirmed, ...outbox.pending];
-  const signature = JSON.stringify(items.map(({controller, timer, ...item}) => item));
+  const avatars = (companion ? [companion] : members).map(person =>
+    [person.public_id, person.name, person.media, person.media_version]);
+  const signature = JSON.stringify([avatars, items.map(({controller, timer, ...item}) => item)]);
   if (signature === log.dataset.messages) return;
   const initial = log.dataset.messages === undefined;
   const atBottom = isChatAtLatest(log);
   const previousLast = log.lastElementChild?.dataset.messageId;
   log.dataset.messages = signature;
-  const messages = items.map(item => {
+  const messages = [];
+  let run;
+  for (const item of items) {
     const system = item.kind === "leave";
     const bubble = el("article", system ? "team-system-message" : "team-message" + (item.self ? " own" : ""));
     bubble.dataset.messageId = item.client_key || item.id;
@@ -340,8 +344,24 @@ function renderChatMessages(log, confirmed, emptyText, {scrollPosition, outbox})
       meta.append(status);
     }
     bubble.append(meta);
-    return bubble;
-  });
+    if (system || item.self) {
+      run = null;
+      messages.push(bubble);
+      continue;
+    }
+    const sender = companion || members.find(person => person.public_id === item.sender_id);
+    const key = sender?.public_id || item.sender_id || item.id;
+    if (run?.key !== key) {
+      const row = el("div", "incoming-run");
+      const avatar = sender ? button("", "chat-avatar", () => openSender(sender)) : el("span", "chat-avatar");
+      if (sender) avatar.setAttribute("aria-label", "Профиль · " + sender.name);
+      avatar.append(portrait(sender || {name: item.name || "?"}, true));
+      run = {key, stack: el("div", "incoming-stack")};
+      row.append(avatar, run.stack);
+      messages.push(row);
+    }
+    run.stack.append(bubble);
+  }
   log.replaceChildren(...(messages.length ? messages : [el("p", "sheet-caption", emptyText)]));
   const last = items[items.length - 1];
   if (initial && scrollPosition !== null) {

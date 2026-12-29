@@ -115,6 +115,23 @@
 }
 .team-content:has(.team-chat), .team-chat { flex: 1; min-height: 0; }
 .team-chat { gap: 8px; }
+.team-finish {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 42px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 14px;
+  background: #19191c;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+}
+#home .team-finish svg { width: 17px; height: 17px; }
+.team-finish:active { opacity: .7; }
 .team-chat.recruiting .team-chat-log {
   border: 1px solid #3b3b40;
   border-radius: 17px;
@@ -148,6 +165,27 @@
 }
 .team-chat-log > * { flex: none; }
 .team-chat-log > :first-child { margin-top: auto; }
+.incoming-run { display: flex; align-items: flex-end; gap: 8px; }
+.incoming-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  max-width: calc(100% - 48px);
+}
+.incoming-stack .team-message { max-width: 100%; }
+.incoming-stack .team-message:not(:first-child) strong { display: none; }
+.chat-avatar {
+  position: sticky;
+  bottom: 0;
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 50%;
+  color: #fff;
+}
+.chat-avatar .avatar { width: 34px; height: 34px; font-size: 15px; background: #29292e; }
 .team-message {
   align-self: flex-start;
   min-width: 0;
