@@ -39,7 +39,8 @@ function updateDashboardNotificationBadge() {
   const dot = view.querySelector(".dashboard-notifications .dashboard-dot");
   if (dot) dot.hidden = !(chatRequests(home).length || home.friend_requests?.length || home.team_notices?.length
     || home.team_invites?.length
-    || home.group_dialogs?.some(room => room.unread) || home.profile.until < home.today);
+    || home.matches.some(person => person.unread) || home.group_dialogs?.some(room => room.unread)
+    || home.profile.until < home.today);
 }
 
 function dashboardRoute(title, symbol, onClick) {
@@ -146,6 +147,7 @@ async function refreshMessageNotices() {
     delete data.version;
     if (data.matches) data.matches = retainMessageMedia(data.matches, home.matches);
     if (data.incoming_requests) data.incoming_requests = retainMessageMedia(data.incoming_requests, chatRequests(home));
+    if (data.friend_requests) data.friend_requests = retainMessageMedia(data.friend_requests, home.friend_requests || []);
     const changed = Object.entries(data).some(([key, value]) => JSON.stringify(home[key]) !== JSON.stringify(value));
     if (!changed) return;
     Object.assign(home, data);
@@ -163,58 +165,150 @@ setInterval(() => {
   if (!inChat || Date.now() - lastNoticesPoll >= 9500) void refreshMessageNotices();
 }, 3500);
 
-function fillNotifications(content) {
-  const rides = [], friends = [], teams = [];
-  function teamNotice(team, message) {
-    const item = button("", "sheet-action team-notice", () => {
-      sheet.close();
-      openTeam(team.id, "messages");
-    });
-    item.append(el("strong", "", team.title), el("span", "", message));
-    teams.push(item);
-  }
-  for (const team of home.group_dialogs || []) {
-    if (team.unread) teamNotice(team, team.unread_count > 1
-      ? "Непрочитанные сообщения · " + team.unread_count : "Новое сообщение");
-  }
-  for (const invite of home.team_invites || []) teamNotice(invite, "Приглашение от " + invite.sender);
-  for (const team of home.team_notices || []) {
-    const message = team.kind !== "join" ? "Набор завершён" : team.count > 1
-      ? "Новые участники · " + team.count : "Новый участник · " + team.name;
-    teamNotice(team, message);
-  }
+function notificationItems() {
+  const requests = [], chats = [], teams = [];
+  const go = action => () => {
+    sheet.close();
+    action();
+  };
+  const openRoom = room => go(() => openTeam(room.id, "messages"));
+  const openRequest = (show, person) => () => {
+    show(person);
+    $("sheet-body").prepend(button("← К уведомлениям", "text-button picker-back", () => {
+      backSheet();
+      fillNotifications(sheet.querySelector(".notification-list"));
+    }));
+  };
   if (home.profile.until < home.today) {
-    rides.push(button("Период катания закончился · обновить даты", "sheet-action", () => {
-      sheet.close();
-      void editOwn();
-    }));
-  }
-  for (const person of chatRequests(home)) {
-    rides.push(button(person.name + " · запрос на общение", "sheet-action", () => {
-      sheet.close();
-      void openTab("meetings", undefined, "matches");
-      showChatRequest(person);
-    }));
+    requests.push({title: "Период катания закончился", detail: "Обнови даты в профиле",
+      symbol: "date", action: go(editOwn), categories: []});
   }
   for (const person of home.friend_requests || []) {
-    friends.push(button(person.name + " хочет добавить тебя в друзья", "sheet-action", () => showFriendRequest(person)));
+    requests.push({title: person.name, detail: "Запрос в друзья", person, symbol: "personPlus",
+      categories: ["requests"], action: openRequest(showFriendRequest, person)});
   }
-  for (const match of home.matches.slice(0, 3)) {
-    rides.push(button("Взаимный отклик с " + match.name, "sheet-action", () => {
-      sheet.close();
-      openDirectChat(match);
-    }));
+  for (const person of chatRequests(home)) {
+    requests.push({title: person.name, detail: "Запрос на общение", person, symbol: "like",
+      categories: ["requests"], action: openRequest(showChatRequest, person)});
   }
-  const groups = [
-    ["Команды", "people", teams], ["Друзья", "personPlus", friends], ["Катание", "peak", rides]
-  ].filter(([, , items]) => items.length).map(([label, symbol, items]) => {
-    const section = el("section", "notice-group");
-    const heading = el("h3", "sheet-section-title", label);
-    heading.prepend(icon(symbol));
-    section.append(heading, ...items);
-    return section;
-  });
-  content.replaceChildren(...(groups.length ? groups : [el("p", "sheet-caption", "Пока нет важных уведомлений.")]));
+  for (const invite of home.team_invites || []) {
+    requests.push({title: invite.title, detail: invite.sender + " приглашает в команду",
+      symbol: "people", categories: ["requests", "teams"], action: openRoom(invite)});
+  }
+
+  for (const person of home.matches) {
+    if (!person.unread) continue;
+    chats.push({title: person.name, detail: person.last_message || "Новое сообщение", person,
+      time: person.last_message_at, count: person.unread_count, unread: true,
+      categories: ["chats"], action: go(() => openDirectChat(person))});
+  }
+
+  // A team's messages, new riders and recruitment status all lead to the same conversation.
+  const rooms = new Map();
+  for (const room of home.group_dialogs || []) {
+    if (room.unread) rooms.set(room.id, {room, events: []});
+  }
+  for (const notice of home.team_notices || []) {
+    if (!rooms.has(notice.id)) rooms.set(notice.id, {room: notice, events: []});
+    const text = notice.kind === "ready" ? "Набор завершён" : notice.count > 1
+      ? "Новые участники · " + notice.count : notice.name + " теперь в команде";
+    rooms.get(notice.id).events.push(text);
+  }
+  for (const {room, events} of rooms.values()) {
+    const item = {title: room.title, symbol: "people", categories: ["teams"], action: openRoom(room),
+      detail: events.join(" · ")};
+    if (room.unread) {
+      item.categories.push("chats");
+      item.time = room.last_message_at;
+      item.count = room.unread_count;
+      item.unread = true;
+      item.event = item.detail;
+      item.detail = room.last_message || "Новое сообщение";
+      chats.push(item);
+    } else {
+      teams.push(item);
+    }
+  }
+  chats.sort((a, b) => (b.time || "").localeCompare(a.time || ""));
+  const matches = home.matches.filter(person => !person.unread && !person.last_message_id).slice(0, 3)
+    .map(person => ({title: person.name, detail: "Взаимная симпатия · Написать", person, symbol: "like",
+      categories: ["chats"], action: go(() => openDirectChat(person))}));
+  return [...requests, ...chats, ...teams, ...matches];
+}
+
+function notificationRow(item) {
+  const row = button("", "notice-row", item.action);
+  const mark = el("span", "notice-mark");
+  if (item.person) mark.append(portrait(item.person, true));
+  if (item.symbol) {
+    const glyph = el("span", "notice-glyph " + item.symbol);
+    glyph.append(icon(item.symbol));
+    mark.append(glyph);
+  }
+  const text = el("span", "notice-copy");
+  text.append(el("strong", "", item.title));
+  if (item.event) text.append(el("span", "notice-event", item.event));
+  text.append(el("span", "", item.detail));
+  const tail = el("span", "notice-tail");
+  if (item.time) {
+    const date = new Date(item.time.replace(" ", "T") + "Z");
+    if (Number.isFinite(date.getTime())) {
+      const today = date.toDateString() === new Date().toDateString();
+      const format = today ? {hour: "2-digit", minute: "2-digit"} : {day: "numeric", month: "short"};
+      tail.append(el("time", "", date.toLocaleString("ru-RU", format)));
+    }
+  }
+  if (item.unread) {
+    const badge = el("span", item.count > 1 ? "notice-count" : "dot", item.count > 1 ? String(item.count) : "");
+    badge.setAttribute("role", "img");
+    badge.setAttribute("aria-label", item.count > 1 ? "Непрочитанных сообщений " + item.count : "Есть непрочитанные сообщения");
+    tail.append(badge);
+  } else tail.append(icon("chevronNext"));
+  row.append(mark, text, tail);
+  return row;
+}
+
+function fillNotifications(content) {
+  const items = notificationItems();
+  for (const frame of content.querySelectorAll(".avatar")) {
+    portraitObserver?.unobserve(frame);
+    lazyPortraits.delete(frame);
+  }
+  if (!items.length) {
+    const empty = el("div", "notice-empty");
+    empty.append(icon("bell"), el("strong", "", "Новых уведомлений нет"),
+      el("p", "", "Здесь появятся запросы, сообщения и новости твоих команд."));
+    content.replaceChildren(empty);
+    return;
+  }
+  const filters = [["all", "Все"], ["requests", "Запросы"], ["chats", "Чаты"], ["teams", "Команды"]]
+    .filter(([id]) => id === "all" || items.some(item => item.categories.includes(id)));
+  const tabs = el("div", "notice-filters");
+  tabs.setAttribute("role", "group");
+  tabs.setAttribute("aria-label", "Виды уведомлений");
+  const list = el("div", "notice-feed");
+  const rows = items.map(notificationRow);
+  const select = id => {
+    content.dataset.filter = id;
+    for (const tab of tabs.children) tab.setAttribute("aria-pressed", String(tab.dataset.id === id));
+    rows.forEach((row, i) => { row.hidden = id !== "all" && !items[i].categories.includes(id); });
+  };
+  for (const [id, label] of filters) {
+    const tab = button(label, "notice-filter", () => {
+      select(id);
+      list.scrollTop = 0;
+    });
+    tab.dataset.id = id;
+    tabs.append(tab);
+  }
+  const showFilters = filters.length > 2 && items.some(item => item.categories.length < filters.length - 1);
+  const active = showFilters && filters.some(([id]) => id === content.dataset.filter) ? content.dataset.filter : "all";
+  const scroll = content.querySelector(".notice-feed")?.scrollTop || 0;
+  list.append(...rows);
+  list.style.setProperty("--feed-height", Math.min(items.length * 82, 430) + "px");
+  select(active);
+  content.replaceChildren(...(showFilters ? [tabs, list] : [list]));
+  list.scrollTop = scroll;
 }
 
 function isFriend(person) {
@@ -260,7 +354,7 @@ function showFriendRequest(person) {
 }
 
 function showFriends() {
-  const requests = el("div", "notification-list");
+  const requests = el("div", "friends-list");
   for (const person of home.friend_requests || []) {
     requests.append(button("Запрос от " + person.name, "sheet-action", () => showFriendRequest(person)));
   }

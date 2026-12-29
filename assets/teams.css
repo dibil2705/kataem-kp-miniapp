@@ -399,9 +399,3 @@ button.chat-request {
   font-weight: 650;
 }
 #home .sheet-section-title svg { width: 15px; height: 15px; }
-.notice-group { display: grid; gap: 5px; padding: 0 0 9px; }
-.notice-group + .notice-group { border-top: 1px solid #29292e; padding-top: 10px; }
-.notice-group .sheet-action { min-height: 42px; padding: 9px 11px; text-align: left; font-size: 14px; }
-.team-notice { display: grid; gap: 4px; }
-.team-notice strong, .team-notice span { overflow-wrap: anywhere; }
-.team-notice span { color: var(--muted); font-size: 12px; }

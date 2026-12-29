@@ -140,7 +140,10 @@ async function markDirectRead(thread) {
     messageNoticesRevision++;
     thread.data.read_through = Math.max(thread.data.read_through, result.read_through);
     const summary = home.matches.find(person => person.public_id === thread.person.public_id);
-    if (summary?.last_message_id <= result.read_through) summary.unread = false;
+    if (summary?.last_message_id <= result.read_through) {
+      summary.unread = false;
+      summary.unread_count = 0;
+    }
     updateMessageBadge();
   } catch (error) {
     if (error.status === 404) directChatError(thread, error);
