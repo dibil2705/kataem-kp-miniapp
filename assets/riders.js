@@ -177,6 +177,7 @@ async function connectAPI(route, signal, failedBase) {
   }
   try {
     const {base, data} = await Promise.any(attempts);
+    if (controller.signal.aborted) throw new DOMException("Запрос прерван.", "AbortError");
     activeApiBase = base;
     if (window.MINI_APP_API_MANIFEST) {
       try { localStorage.setItem(recentApiKey, base); } catch { /* Storage is optional. */ }
@@ -1020,7 +1021,7 @@ async function openTab(destination, data, section) {
   registrationBackPages.length = 0;
   directThread = null;
   if (tab === "rooms" && destination !== "rooms") clearTeamSelection();
-  telegram?.BackButton?.hide();
+  try { telegram?.BackButton?.hide?.(); } catch { /* The in-app navigation stays available. */ }
   if (destination === "meetings" && (section || tab !== "meetings")) {
     if (tab !== "rooms" || section !== "groups") closedGroupsExpanded = false;
     meetingSection = section || "matches";
@@ -1178,9 +1179,15 @@ async function enterTelegramApp() {
   $("startup-retry").hidden = true;
   document.querySelector(".startup-spinner").hidden = false;
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 15000);
+  let timeout;
   try {
-    const data = await connectHome(controller.signal, true);
+    const deadline = new Promise((_, reject) => {
+      timeout = setTimeout(() => {
+        controller.abort();
+        reject(new Error("Время ожидания ответа сервера истекло."));
+      }, 15000);
+    });
+    const data = await Promise.race([connectHome(controller.signal, true), deadline]);
     const start = new URLSearchParams(initData).get("start_param") || "";
     const room = /^team_([0-9a-f]{16})$/.exec(start)?.[1];
     const requestId = /^request_([0-9a-f]{16})$/.exec(start)?.[1];

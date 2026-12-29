@@ -12,7 +12,7 @@
   <link rel="icon" href="assets/mountain.png">
   <link rel="stylesheet" href="assets/stoker.css?v=e1f306d869a6">
   <script defer src="https://telegram.org/js/telegram-web-app.js"></script>
-  <script defer src="assets/stoker.js?v=7870e660631c"></script>
+  <script defer src="assets/stoker.js?v=7b429f557b18"></script>
 </head>
 <body>
   <main class="app" id="app">
@@ -26,6 +26,17 @@
       <p id="startup-message">Загружаем приложение…</p>
       <button id="startup-retry" type="button" class="choice" hidden>Повторить</button>
     </section>
+    <script>
+      // This timer also runs if a deferred script never loads or fails to execute.
+      setTimeout(function () {
+        var retry = document.getElementById("startup-retry");
+        if (document.getElementById("startup").hidden || retry.onclick) return;
+        document.querySelector(".startup-spinner").hidden = true;
+        document.getElementById("startup-message").textContent = "Не удалось запустить Stoker. Попробуй загрузить заново.";
+        retry.onclick = function () { window.location.reload(); };
+        retry.hidden = false;
+      }, 15000);
+    </script>
     <section class="welcome" id="welcome" aria-labelledby="welcome-title" hidden>
       <div class="hero-image" aria-hidden="true"></div>
       <div class="welcome-content">

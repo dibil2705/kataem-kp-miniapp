@@ -413,20 +413,24 @@ function updateFullscreenLayout() {
 
 if (telegram) {
   updateFullscreenLayout();
-  telegram.onEvent?.("fullscreenChanged", updateFullscreenLayout);
-  telegram.onEvent?.("safeAreaChanged", updateFullscreenLayout);
-  telegram.onEvent?.("contentSafeAreaChanged", updateFullscreenLayout);
-  telegram.ready();
-  telegram.expand();
-  if (isTelegram && !telegram.isFullscreen && telegram.isVersionAtLeast?.("8.0")) {
-    telegram.requestFullscreen?.();
+  try { telegram.ready?.(); } catch { /* Continue if the client bridge is unavailable. */ }
+  try {
+    telegram.onEvent?.("fullscreenChanged", updateFullscreenLayout);
+    telegram.onEvent?.("safeAreaChanged", updateFullscreenLayout);
+    telegram.onEvent?.("contentSafeAreaChanged", updateFullscreenLayout);
+    telegram.BackButton?.onClick?.(goBack);
+    telegram.expand?.();
+    if (isTelegram && !telegram.isFullscreen && telegram.isVersionAtLeast?.("8.0")) {
+      telegram.requestFullscreen?.();
+    }
+  } catch {
+    /* A failed window or fullscreen request must not block startup. */
   }
   try {
     telegram.disableVerticalSwipes?.();
     telegram.setHeaderColor("#000000");
     telegram.setBackgroundColor("#000000");
   } catch { /* Older Telegram versions can use their default colors. */ }
-  telegram.BackButton?.onClick(goBack);
   if (isTelegram && telegram.initDataUnsafe?.user?.first_name) $("name").value = telegram.initDataUnsafe.user.first_name.slice(0, 32);
 }
 
