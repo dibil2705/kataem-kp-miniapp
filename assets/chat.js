@@ -20,9 +20,11 @@ function chatHeader({title, subtitle, avatar, backLabel, back, backPage, openLab
   return header;
 }
 
-function groupAvatar() {
+function groupAvatar(room) {
   const avatar = el("span", "group-avatar");
-  avatar.append(icon("people"));
+  const tone = [...room.id].reduce((sum, char) => sum + char.charCodeAt(0), 0) % 4;
+  avatar.dataset.tone = room.state === "closed" ? "closed" : String(tone);
+  avatar.append(icon("peak"));
   return avatar;
 }
 

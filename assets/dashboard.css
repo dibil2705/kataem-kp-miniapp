@@ -257,22 +257,6 @@
 .sheet-caption, .rooms-caption { margin: 2px 0 10px; color: #b4b4ba; font-size: 14px; line-height: 1.45; }
 #sheet-body .choice, #sheet-body .primary { min-height: 44px; }
 
-.room-card {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 14px;
-  margin-bottom: 10px;
-  padding: 15px;
-  border: 1px solid #2d2d32;
-  border-radius: 17px;
-  background: #111113;
-}
-.room-card h2 { font-size: 17px; margin: 0 0 4px; }
-.room-card p { margin: 0; color: #b2b2b9; font-size: 13px; line-height: 1.45; }
-.room-count { display: flex; align-items: center; gap: 5px; white-space: nowrap; color: #ccc; font-size: 13px; }
-#home .room-count svg { width: 15px; height: 15px; }
-
 .friend-directory .notice-filter {
   display: flex;
   justify-content: center;

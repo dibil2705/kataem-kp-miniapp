@@ -180,10 +180,39 @@
   pointer-events: none;
 }
 .swipe-mark[data-direction=left] { left: auto; right: 20px; transform: rotate(10deg); }
-.filters { display: flex; gap: 6px; margin-bottom: 20px; }
-.filters button { padding: 0 10px; gap: 6px; flex: auto; min-height: 39px; font-size: 13px; }
-.filters.message-filters { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
-.filters.message-filters button { padding-inline: 3px; white-space: nowrap; gap: 4px; }
+.filters.notice-filters { margin-bottom: 12px; background: #19191c; }
+.filters .notice-filter {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 38px;
+  gap: 6px;
+  padding: 0 4px;
+}
+.list-label {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 22px 0 11px;
+  font-size: 16px;
+  font-weight: 650;
+}
+.list-label > span { color: #a4a4ab; font-size: 13px; font-weight: 500; }
+.list-empty { text-align: center; padding: clamp(32px, 8dvh, 76px) 6px 12px; }
+.list-empty-icon {
+  display: grid;
+  place-items: center;
+  width: 68px;
+  height: 68px;
+  margin: 0 auto 18px;
+  border-radius: 50%;
+  color: #c9c9d0;
+  background: #19191c;
+}
+#home .list-empty-icon svg { width: 32px; height: 32px; stroke-width: 1.55; }
+.list-empty h2 { font-size: 20px; margin: 0; }
+.list-empty p { font-size: 15px; line-height: 1.45; color: #aaaab2; margin: 8px auto 22px; max-width: 260px; }
+.list-empty .primary { width: auto; margin: auto; min-height: 46px; padding: 12px 24px; font-size: 15px; }
 .rejected-open { background: transparent; border: 0; padding: 0; text-align: left; }
 .rejected-back { margin-bottom: 12px; padding-inline: 16px; }
 .video-retry { position: absolute; z-index: 1; bottom: 60px; left: 50%; transform: translateX(-50%); padding-inline: 16px; background: #000c; }
@@ -222,6 +251,41 @@ button.meeting-link { border: 0; padding: 0; background: transparent; color: inh
 .meeting-link .meeting-text > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .meeting-row span, .meeting-row small { font-size: 13px; color: var(--muted); }
 .avatar { width: 56px; height: 56px; display: grid; place-items: center; overflow: hidden; background: #191919; border-radius: 50%; font-size: 22px; }
+.dialog-row { gap: 8px; padding: 0; }
+.dialog-link {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 0;
+  color: white;
+  text-align: left;
+  background: transparent;
+  border: 0;
+}
+.dialog-link:active, .chat-request:active { opacity: .7; }
+.dialog-link.group-dialog { border-bottom: 1px solid #252527; }
+.dialog-link .avatar, .dialog-link .group-avatar { flex: none; width: 52px; height: 52px; }
+.dialog-row .avatar { font-size: 19px; color: #fff; }
+.dialog-copy { display: grid; min-width: 0; flex: 1; gap: 5px; }
+.dialog-copy > * { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dialog-copy strong { font-size: 16px; color: #fff; font-weight: 650; }
+.dialog-copy > span { font-size: 14px; color: #aaaab2; }
+.dialog-copy small { color: #a1a1ab; font-size: 12px; }
+.unread .dialog-copy > span { color: #ededf1; }
+.dialog-link .notice-tail { align-self: stretch; align-content: start; padding-top: 3px; font-variant-numeric: tabular-nums; }
+.dialog-link .notice-tail:empty { display: none; }
+.dialog-row .notice-count { font-size: 12px; color: white; }
+.dialog-row .friend-toggle { margin-top: 0; }
+.dialog-row .friend-menu, .dialog-row .friend-toggle {
+  width: 38px;
+  height: 38px;
+  border: 0;
+  color: #cbcbcf;
+  background: #161618;
+}
 .empty { display: grid; justify-items: center; text-align: center; padding: 13vh 10px 24px; }
 #home .empty svg { width: 52px; height: 52px; stroke-width: 1.1; margin-bottom: 20px; }
 .empty h2, #sheet-title { font-size: 19px; }
@@ -321,7 +385,6 @@ button.meeting-link { border: 0; padding: 0; background: transparent; color: inh
 }
 .portrait img[role=button] { cursor: zoom-in; -webkit-user-drag: none; }
 @media (max-width: 360px) {
-  .filters button { font-size: 11px; padding-inline: 6px; }
   .tabs button { font-size: 11px; }
   .chip { font-size: 11px; padding: 6px 8px; }
 }

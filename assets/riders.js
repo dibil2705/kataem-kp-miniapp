@@ -54,6 +54,7 @@ const paths = {
   more: "M5 12h.01M12 12h.01M19 12h.01",
   plus: "M12 5v14M5 12h14",
   send: "m3 11 18-7-7 18-3-8-8-3Zm8 3 10-10",
+  chat: "M21 11a9 8 0 0 1-9 8 10 10 0 0 1-4-.8L3 20l1.5-4.6A7.4 7.4 0 0 1 3 11a9 8 0 0 1 18 0ZM8 11h.01M12 11h.01M16 11h.01",
 };
 
 function icon(name) {
@@ -739,10 +740,57 @@ function renderReactionHistory() {
   }
 }
 
+function listEmpty(symbol, title, caption, label, action) {
+  const panel = el("section", "list-empty");
+  const mark = el("span", "list-empty-icon");
+  mark.append(icon(symbol));
+  panel.append(mark, el("h2", "", title), el("p", "", caption), button(label, "primary", action));
+  return panel;
+}
+
+function messageMeta(timestamp, unread, count) {
+  const tail = el("span", "notice-tail");
+  if (timestamp) {
+    const date = new Date(timestamp.endsWith("Z") ? timestamp : timestamp.replace(" ", "T") + "Z");
+    if (Number.isFinite(date.getTime())) {
+      const today = date.toDateString() === new Date().toDateString();
+      const format = today ? {hour: "2-digit", minute: "2-digit"} : {day: "numeric", month: "short"};
+      tail.append(el("time", "", date.toLocaleString("ru-RU", format)));
+    }
+  }
+  if (unread) {
+    const badge = count ? el("span", "notice-count", count > 99 ? "99+" : String(count)) : el("span", "dot");
+    badge.setAttribute("role", "img");
+    badge.setAttribute("aria-label", count ? "Непрочитанных сообщений " + count : "Есть новые события");
+    tail.append(badge);
+  }
+  return tail;
+}
+
+function dialogButton(item, isGroup, event = false) {
+  const name = isGroup ? item.title : item.name;
+  const unread = item.unread || event;
+  const open = isGroup ? () => openTeam(item.id, "messages") : () => openDirectChat(item);
+  const row = button("", isGroup ? "dialog-link group-dialog" : "dialog-link", open);
+  const copy = el("span", "dialog-copy");
+  const prefix = isGroup ? "Групповой чат" : "Личный чат";
+  row.setAttribute("aria-label", prefix + " · " + name + (unread ? " · есть новые сообщения" : ""));
+  row.classList.toggle("unread", Boolean(unread));
+  copy.append(el("strong", "", name));
+  if (isGroup) {
+    const state = {closed: "Закрыта", open: "Идёт набор", chat: "Команда собрана"}[item.state];
+    copy.append(el("small", "", [teamDate(item.date), state, item.size + "/" + item.capacity].join(" · ")));
+  }
+  const preview = item.last_message || (isGroup ? options.resort[item.resort] : "Начать общение");
+  copy.append(el("span", "", preview));
+  row.append(isGroup ? groupAvatar(item) : portrait(item, true), copy, messageMeta(item.last_message_at, unread, item.unread_count));
+  return row;
+}
+
 function renderMeetings() {
   if (directThread) return renderDirectChat();
   if (!home.admin && meetingSection === "history") meetingSection = "matches";
-  const filters = el("div", "filters message-filters");
+  const filters = el("div", "filters message-filters notice-filters");
   const sections = {matches: "Личные", groups: "Группы"};
   if (home.admin) sections.history = "История";
   const unread = {
@@ -750,7 +798,7 @@ function renderMeetings() {
     groups: home.group_dialogs?.some(room => room.unread) || home.team_notices?.length || home.team_invites?.length,
   };
   for (const [key, title] of Object.entries(sections)) {
-    const filter = button(title, "choice", () => {
+    const filter = button(title, "notice-filter", () => {
       if (key !== meetingSection) closedGroupsExpanded = false;
       meetingSection = key;
       selectedHistory = null;
@@ -767,19 +815,24 @@ function renderMeetings() {
   const requests = chatRequests(home);
   if (requests.length) renderChatRequests(requests);
   if (!home.matches.length && !requests.length) {
-    return empty("Пока нет личных чатов", "Диалог появится, когда запрос на общение примут.",
-      "Найти компанию", () => openTab("search"));
+    return view.append(listEmpty("chat", "Пока нет личных чатов", "После взаимной симпатии здесь появится переписка.",
+      "Найти компанию", () => openTab("search")));
   }
+  if (requests.length && home.matches.length) view.append(el("h2", "list-label", "Переписки"));
   for (const person of home.matches) {
-    const row = el("div", "meeting-row has-remove");
-    const content = button("", "meeting-link", () => openDirectChat(person));
-    const text = el("div", "meeting-text");
-    text.append(el("strong", "", person.name), el("span", "", person.last_message || "Можно написать"));
-    content.append(portrait(person, true), text, person.unread ? el("span", "dot") : icon("arrow"));
-    content.setAttribute("aria-label", "Личный чат · " + person.name + (person.unread ? " · есть новые сообщения" : ""));
-    row.append(content, friendButton(person, true));
-    if (home.admin) row.append(button("Сбросить совпадение с " + person.name,
-      "admin-remove", () => act("reset_match", person), "pass"));
+    const row = el("div", "meeting-row dialog-row");
+    row.append(dialogButton(person, false));
+    if (home.admin) {
+      row.append(button("Действия · " + person.name, "round-button friend-menu", () => {
+        const friendship = isFriend(person) ? removeFriendAction(person) : friendButton(person);
+        const reset = button("Сбросить совпадение", "sheet-action danger admin-remove",
+          () => act("reset_match", person));
+        showSheet(person.name, friendship, reset);
+        updateActionControls();
+      }, "more"));
+    } else {
+      row.append(friendButton(person, true));
+    }
     view.append(row);
   }
 }
@@ -788,15 +841,27 @@ function chatRequests(state) {
   return state.incoming_requests || (state.incoming ? [state.incoming] : []);
 }
 
-function renderChatRequests(requests) {
+function renderChatRequests(requests, teams = false) {
   const section = el("section", "chat-requests");
-  section.append(el("h2", "sheet-section-title", "Запросы на общение"));
-  for (const person of requests) {
-    const row = button("", "meeting-link chat-request", () => showChatRequest(person));
-    const text = el("span", "meeting-text");
-    text.append(el("strong", "", person.name), el("span", "", person.note || "Хочет покататься вместе"));
-    row.setAttribute("aria-label", "Запрос на общение · " + person.name);
-    row.append(portrait(person, true), text, icon("arrow"));
+  const title = el("h2", "list-label", teams ? "Приглашения в команды" : "Запросы на общение");
+  title.append(el("span", "", String(requests.length)));
+  view.append(title);
+  for (const item of requests) {
+    const name = teams ? item.title : item.name;
+    const open = teams ? () => openTeam(item.id, "messages") : () => showChatRequest(item);
+    const row = button("", "chat-request", open);
+    const text = el("span", "dialog-copy");
+    const note = teams ? item.sender + " приглашает в команду" : item.note || "Хочет покататься вместе";
+    text.append(el("strong", "", name), el("span", "", note));
+    row.setAttribute("aria-label", (teams ? "Приглашение в команду · " : "Запрос на общение · ") + name);
+    const mark = el("span", "notice-mark");
+    mark.append(teams ? groupAvatar(item) : portrait(item, true));
+    if (!teams) {
+      const heart = el("span", "notice-glyph like");
+      heart.append(icon("like"));
+      mark.append(heart);
+    }
+    row.append(mark, text, icon("chevronNext"));
     section.append(row);
   }
   view.append(section);
@@ -812,35 +877,27 @@ function showChatRequest(person) {
 }
 
 function renderGroupDialogs() {
+  const findTeam = () => {
+    teamSection = "available";
+    void openTab("rooms");
+  };
   const invites = home.team_invites || [];
-  if (invites.length) {
-    const section = el("section", "chat-requests");
-    section.append(el("h2", "sheet-section-title", "Приглашения в команды"));
-    for (const invite of invites) {
-      const row = button("", "meeting-link chat-request", () => openTeam(invite.id, "messages"));
-      const text = el("span", "meeting-text");
-      text.append(el("strong", "", invite.title), el("span", "", "Приглашение от " + invite.sender));
-      row.setAttribute("aria-label", "Приглашение в команду · " + invite.title);
-      row.append(groupAvatar(), text, icon("chevronNext"));
-      section.append(row);
-    }
-    view.append(section);
-  }
+  if (invites.length) renderChatRequests(invites, true);
   const groups = home.group_dialogs || [];
   if (!groups.length && !invites.length) {
-    return empty("Пока нет групп", "Чат появится здесь, когда ты создашь команду или вступишь в неё.",
-      "Найти команду", () => openTab("rooms"));
+    return view.append(listEmpty("people", "Пока нет групп", "Создай команду или вступи в неё, чтобы открыть чат.",
+      "Найти команду", findTeam));
   }
   const notices = new Set(home.team_notices?.map(room => room.id));
   const activity = room => room.last_message_at || room.date;
   const active = groups.filter(room => room.state !== "closed").sort((a, b) => activity(b).localeCompare(activity(a)));
   const closed = groups.filter(room => room.state === "closed").sort((a, b) => b.date.localeCompare(a.date));
   if (active.length) {
-    view.append(el("h2", "group-list-title", "Открытые"));
+    view.append(el("h2", "list-label group-list-title", "Открытые"));
   } else if (!invites.length) {
-    view.append(button("Найти команду", "choice group-search", () => openTab("rooms")));
+    view.append(button("Найти команду", "choice group-search", findTeam));
   }
-  for (const room of active) view.append(dialogRow(room));
+  for (const room of active) view.append(dialogButton(room, true, notices.has(room.id)));
   if (closed.length) {
     const archive = el("details", "closed-groups");
     const heading = el("summary", "group-list-title", "Закрытые");
@@ -849,20 +906,8 @@ function renderGroupDialogs() {
     archive.ontoggle = () => {
       if (archive.isConnected) closedGroupsExpanded = archive.open;
     };
-    archive.append(heading, ...closed.map(dialogRow));
+    archive.append(heading, ...closed.map(room => dialogButton(room, true)));
     view.append(archive);
-  }
-
-  function dialogRow(room) {
-    const unread = room.unread || notices.has(room.id);
-    const row = button("", "meeting-link group-dialog", () => openTeam(room.id, "messages"));
-    const text = el("div", "meeting-text");
-    const status = room.state === "closed" ? "Закрыта" : room.state === "open" ? "Идёт набор" : "Команда собрана";
-    text.append(el("strong", "", room.title),
-      el("span", "", room.last_message || [teamDate(room.date), options.resort[room.resort], status].join(" · ")));
-    row.append(groupAvatar(), text, unread ? el("span", "dot") : icon("arrow"));
-    row.setAttribute("aria-label", "Групповой чат · " + room.title + (unread ? " · есть новые сообщения" : ""));
-    return row;
   }
 }
 

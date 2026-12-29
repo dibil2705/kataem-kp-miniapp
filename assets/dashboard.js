@@ -85,24 +85,13 @@ function showResortZones(group, current) {
 }
 
 function renderDemoRooms() {
-  view.append(el("p", "rooms-caption", "Демо-комнаты · вступление пока недоступно"));
-  const group = resortGroup(home.profile.resort);
-  const zone = group?.zones[home.profile.resort] || group?.name || "На курорте";
-  const rooms = [
-    {name: "Первый подъём", time: "Утро", style: "По трассам", people: "3 / 6"},
-    {name: "Спокойные спуски", time: "День", style: "Для начинающих", people: "2 / 5"},
-    {name: "Вечер на склоне", time: "Вечер", style: "Любой уровень", people: "4 / 8"},
-  ];
-  for (const room of rooms) {
-    const card = el("article", "room-card");
-    const details = el("div", "");
-    details.append(el("h2", "", room.name), el("p", "", [zone, room.time, room.style].join(" · ")));
-    const count = el("span", "room-count", room.people);
-    count.setAttribute("aria-label", "Участники " + room.people);
-    count.prepend(icon("people"));
-    card.append(details, count);
-    view.append(card);
-  }
+  view.append(el("p", "rooms-caption", "Демо-команды · вступление пока недоступно"));
+  const shared = {state: "open", resort: home.profile.resort, date: settings.today};
+  renderTeamCards(view, [
+    {...shared, id: "1", title: "Первый подъём", level: "middle", size: 3, capacity: 6},
+    {...shared, id: "2", title: "Спокойные спуски", level: "beginner", size: 2, capacity: 5},
+    {...shared, id: "3", title: "Вечер на склоне", level: null, size: 4, capacity: 6, date: dateOffset(1)},
+  ], settings.today);
 }
 
 function openNotifications() {
@@ -251,21 +240,8 @@ function notificationRow(item) {
   text.append(el("strong", "", item.title));
   if (item.event) text.append(el("span", "notice-event", item.event));
   text.append(el("span", "", item.detail));
-  const tail = el("span", "notice-tail");
-  if (item.time) {
-    const date = new Date(item.time.replace(" ", "T") + "Z");
-    if (Number.isFinite(date.getTime())) {
-      const today = date.toDateString() === new Date().toDateString();
-      const format = today ? {hour: "2-digit", minute: "2-digit"} : {day: "numeric", month: "short"};
-      tail.append(el("time", "", date.toLocaleString("ru-RU", format)));
-    }
-  }
-  if (item.unread) {
-    const badge = el("span", item.count > 1 ? "notice-count" : "dot", item.count > 1 ? String(item.count) : "");
-    badge.setAttribute("role", "img");
-    badge.setAttribute("aria-label", item.count > 1 ? "Непрочитанных сообщений " + item.count : "Есть непрочитанные сообщения");
-    tail.append(badge);
-  } else tail.append(icon("chevronNext"));
+  const tail = messageMeta(item.time, item.unread, item.count);
+  if (!item.unread) tail.append(icon("chevronNext"));
   row.append(mark, text, tail);
   return row;
 }

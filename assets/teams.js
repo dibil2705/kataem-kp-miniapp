@@ -220,12 +220,18 @@ function drawTeams() {
 
 function renderTeamList(area) {
   const heading = el("div", "team-heading");
-  heading.append(el("h1", "meetings-title", "Поиск команд"),
+  const headingText = el("div", "");
+  const group = resortGroup(home.profile.resort);
+  headingText.append(el("h1", "meetings-title", "Поиск команд"));
+  const resort = el("p", "team-destination", group?.name || options.resort[home.profile.resort]);
+  resort.prepend(icon("pin"));
+  headingText.append(resort);
+  heading.append(headingText,
     button("Создать команду", "round-button team-create", showTeamBuilder, "plus"));
   area.append(heading);
-  const tabs = el("div", "filters team-tabs");
+  const tabs = el("div", "filters team-tabs notice-filters");
   for (const [section, label] of [["available", "Поиск"], ["mine", "Мои команды"]]) {
-    const control = button(label, "choice", () => openTeamList(section));
+    const control = button(label, "notice-filter", () => openTeamList(section));
     control.setAttribute("aria-pressed", String(teamSection === section));
     tabs.append(control);
   }
@@ -241,7 +247,6 @@ function renderTeamList(area) {
     date.value = teamFilters.date;
     const level = teamLevelSelect(teamFilters.level, "Уровень");
     const controls = [["date", "Дата", date], ["level", "Уровень", level]];
-    const group = resortGroup(home.profile.resort);
     const zones = Object.entries(group?.zones || {});
     if (zones.length) {
       const zone = el("select", "");
@@ -251,14 +256,18 @@ function renderTeamList(area) {
     }
     for (const [key, label, select] of controls) {
       select.setAttribute("aria-label", label);
-      filters.append(select);
+      const field = el("label", "team-filter");
+      field.append(select, icon("chevronNext"));
+      field.classList.toggle("active", select.selectedIndex > 0);
+      filters.append(field);
       select.onchange = () => {
+        field.classList.toggle("active", select.selectedIndex > 0);
         teamFilters[key] = select.value;
+        if (teamList && !teamList.available.length) drawTeams();
         void refreshTeams();
       };
     }
     area.append(filters);
-    area.append(el("p", "team-location", group?.name || options.resort[home.profile.resort]));
   }
   if (teamError) {
     area.append(el("p", "sheet-caption", teamError), button("Повторить", "choice", refreshTeams));
@@ -270,21 +279,86 @@ function renderTeamList(area) {
   }
   const rooms = teamList[teamSection];
   if (!rooms.length) {
-    area.append(el("p", "sheet-caption", teamSection === "mine" ? "У тебя пока нет команд."
-      : "По выбранным фильтрам команд пока нет."));
+    const mine = teamSection === "mine";
+    const filtered = !mine && area.querySelector(".team-filter.active");
+    if (filtered) {
+      area.append(listEmpty("peak", "Нет подходящих команд", "Попробуй изменить условия поиска.",
+        "Сбросить фильтры", () => {
+          teamFilters = {date: "", level: "", resort: group?.all || ""};
+          drawTeams();
+          void refreshTeams();
+        }));
+    } else {
+      area.append(listEmpty("peak", mine ? "У тебя пока нет команд" : "Пока нет открытых команд",
+        mine ? "Найди компанию на склоне или собери свою." : "Создай команду, чтобы к тебе могли присоединиться.",
+        mine ? "Найти команду" : "Создать команду", mine ? () => openTeamList("available") : showTeamBuilder));
+    }
+    return;
   }
+  if (teamSection === "mine") {
+    const active = rooms.filter(room => room.state !== "closed").sort((a, b) => a.date.localeCompare(b.date));
+    const closed = rooms.filter(room => room.state === "closed");
+    renderTeamCards(area, [...active, ...closed], teamList.first_date, room => openTeam(room.id));
+  } else {
+    renderTeamCards(area, rooms, teamList.first_date, room => openTeam(room.id));
+  }
+}
+
+function renderTeamCards(area, rooms, today, onOpen) {
+  const byDay = new Map();
   for (const room of rooms) {
-    const control = button("", "room-card team-room-link", () => openTeam(room.id));
-    const content = el("div", "");
-    content.append(el("strong", "", room.title),
-      el("span", "", [teamDate(room.date), teamLevel(room.level), options.resort[room.resort]].join(" · ")));
-    const available = room.reserved_count ? "Свободно " + room.free_seats : `${room.size} / ${room.capacity}`;
-    const summary = el("span", "room-count", room.state === "closed" ? "Закрыта" :
-      room.state === "chat" ? "Чат" : available);
-    if (room.state === "open") summary.prepend(icon("people"));
-    control.append(content, summary);
-    area.append(control);
+    if (!byDay.has(room.date)) byDay.set(room.date, []);
+    byDay.get(room.date).push(room);
   }
+  for (const [date, entries] of byDay) {
+    const day = new Date(date + "T12:00:00Z");
+    const distance = (Date.parse(date) - Date.parse(today)) / 86400000;
+    const weekday = day.toLocaleDateString("ru-RU", {timeZone: "UTC", weekday: "long"});
+    const relative = ["Сегодня", "Завтра"][distance] || weekday[0].toUpperCase() + weekday.slice(1);
+    const heading = el("h2", "list-label", relative);
+    heading.append(el("span", "", day.toLocaleDateString("ru-RU", {timeZone: "UTC", day: "numeric", month: "long"})));
+    area.append(heading);
+    for (const room of entries) {
+      const row = onOpen ? button("", "team-room-link", () => onOpen(room)) : el("article", "team-room-link");
+      const summary = el("span", "team-summary");
+      const copy = el("span", "team-copy");
+      const group = resortGroup(room.resort);
+      const zone = group?.zones[room.resort] || group?.name || options.resort[room.resort];
+      const location = onOpen && teamSection === "mine" ? options.resort[room.resort] : zone;
+      copy.append(el("strong", "", room.title), el("span", "", location));
+      summary.append(groupAvatar(room), copy);
+      if (onOpen) summary.append(icon("chevronNext"));
+      const meta = el("span", "team-meta");
+      const level = el("span", "team-skill", teamLevel(room.level));
+      level.prepend(icon("level"));
+      meta.append(level, roomAvailability(room));
+      row.append(summary, meta);
+      area.append(row);
+    }
+  }
+}
+
+function roomAvailability(room) {
+  if (room.state === "closed") return el("span", "team-seats", "Закрыта");
+  if (room.state === "chat") return el("span", "team-seats assembled", "Команда собрана");
+  if (room.joined) {
+    const status = teamSection === "mine" ? "Идёт набор" : "Ты в команде";
+    return el("span", "team-seats assembled", `${status} · ${room.size}/${room.capacity}`);
+  }
+  const seats = el("span", "team-seats");
+  const free = room.free_seats ?? room.capacity - room.size - (room.reserved_count || 0);
+  const meter = el("span", "seat-meter");
+  meter.setAttribute("aria-hidden", "true");
+  for (let i = 0; i < room.capacity; i++) {
+    const state = i < room.size ? "taken" : i < room.capacity - free ? "pending" : "";
+    meter.append(el("i", state));
+  }
+  const noun = {one: "место", few: "места", many: "мест"}[teamMemberPlural.select(free)];
+  const label = free ? `Ещё ${free} ${noun}` : "Мест нет";
+  seats.append(meter, el("span", "", label));
+  seats.title = `Участников ${room.size} из ${room.capacity} · Свободно ${free}`;
+  seats.setAttribute("aria-label", seats.title);
+  return seats;
 }
 
 async function showTeamBuilder() {
@@ -513,7 +587,7 @@ function renderTeamDetail(area) {
     return;
   }
   const subtitle = teamChatSubtitle(room);
-  area.append(chatHeader({title: room.title, subtitle, avatar: groupAvatar(), backLabel, back, backPage: teamBackPage,
+  area.append(chatHeader({title: room.title, subtitle, avatar: groupAvatar(room), backLabel, back, backPage: teamBackPage,
     openLabel: "Открыть информацию о команде · " + room.title, open: () => showTeamInfo(true)}));
   const chat = el("section", "team-chat");
   chat.dataset.team = room.id;
@@ -571,7 +645,7 @@ function updateTeamInfo(info, room) {
   summary.append(el("h2", "team-room-title", room.title),
     el("p", "team-location", [teamDate(room.date), options.resort[room.resort], teamLevel(room.level)].join(" · ")),
     el("span", "team-state", {open: "Идёт набор", chat: "Набор завершён", closed: "Команда закрыта"}[room.state]));
-  overview.append(groupAvatar(), summary);
+  overview.append(groupAvatar(room), summary);
   const members = el("section", "team-roster");
   const rosterHeading = el("div", "team-roster-heading");
   rosterHeading.append(el("h3", "sheet-section-title", `Участники · ${room.size} из ${room.capacity}`));
