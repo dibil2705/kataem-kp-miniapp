@@ -13,7 +13,7 @@ function moveTabIndicator(position) {
   const index = Math.round(position);
   tabBar.style.setProperty("--tab-shift", position * 100 + "%");
   // Stretch halfway between icons and round out as the lens reaches a stop.
-  tabBar.style.setProperty("--tab-stretch", 1.1 + Math.abs(position - index));
+  tabBar.style.setProperty("--tab-stretch", 1.04 + .36 * Math.abs(position - index));
   tabButtons.forEach((button, i) => button.classList.toggle("tab-selected", i === index));
 }
 
