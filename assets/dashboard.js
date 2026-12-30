@@ -98,10 +98,7 @@ function showResortPicker() {
   if (initial) choices.set(initial.all, current);
   grid.replaceChildren();
   for (const group of resortGroups) {
-    const tile = button(group.name, "resort-tile", () => {
-      chooseGroup(group);
-      if (!$("resort-zones").hidden) $("resort-zones").scrollIntoView({block: "nearest"});
-    });
+    const tile = button(group.name, "resort-tile", () => chooseGroup(group));
     tile.value = group.all;
     tile.append(icon("check"));
     grid.append(tile);

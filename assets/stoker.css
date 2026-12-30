@@ -917,13 +917,16 @@ button.meeting-link { border: 0; padding: 0; background: transparent; color: inh
 #resort-picker[open] {
   display: flex;
   flex-direction: column;
+  height: min(660px, 90svh);
   max-height: 90dvh;
   overflow: hidden;
   background: #101012;
   padding-bottom: max(14px, env(safe-area-inset-bottom));
 }
-#resort-picker .sheet-header { margin-bottom: 14px; }
+#resort-picker .sheet-header { flex: none; margin-bottom: 14px; }
 .resort-options {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -992,7 +995,7 @@ button.meeting-link { border: 0; padding: 0; background: transparent; color: inh
 .resort-chip[aria-pressed=true] { border-color: #91d3ff; color: #a7dbff; }
 .resort-save { flex: none; margin-top: 18px; }
 @media (max-height: 670px) {
-  #resort-picker[open] { max-height: 94dvh; padding-top: 12px; }
+  #resort-picker[open] { height: min(660px, 94svh); max-height: 94dvh; padding-top: 12px; }
   #resort-grid { gap: 6px; }
   .resort-tile { min-height: 69px; padding: 9px; }
   #resort-zones { margin-top: 13px; }
@@ -1003,6 +1006,13 @@ button.meeting-link { border: 0; padding: 0; background: transparent; color: inh
 .sheet-caption, .rooms-caption { margin: 2px 0 10px; color: #b4b4ba; font-size: 14px; line-height: 1.45; }
 #sheet-body .choice, #sheet-body .primary { min-height: 44px; }
 
+#sheet[open]:has(.friend-directory) { height: min(580px, 85svh); }
+#sheet:has(.friend-directory) .sheet-header,
+.friend-directory > :not(.friend-feed) { flex: none; }
+#sheet:has(.friend-directory) #sheet-body {
+  flex: 1;
+  grid-template-rows: minmax(0, 1fr);
+}
 .friend-directory .notice-filter {
   display: flex;
   justify-content: center;
@@ -1029,7 +1039,7 @@ button.meeting-link { border: 0; padding: 0; background: transparent; color: inh
   color: white;
   font-size: 16px;
 }
-.friend-feed { overflow-y: auto; overscroll-behavior: contain; max-height: 48dvh; }
+.friend-feed { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .directory-row, .directory-profile {
   display: flex;
   align-items: center;
