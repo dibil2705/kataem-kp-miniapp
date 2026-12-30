@@ -1,6 +1,7 @@
 #home {
   --notification-dot: #ff554d;
-  --nav-height: calc(73px + env(safe-area-inset-bottom));
+  --nav-gap: max(10px, env(safe-area-inset-bottom, 0px), var(--tg-safe-area-inset-bottom, 0px));
+  --nav-height: calc(78px + var(--nav-gap));
   --actions-height: 0px;
   padding-bottom: calc(var(--nav-height) + var(--actions-height) + 10px);
 }
@@ -206,43 +207,95 @@
   transform: translateX(-50%);
   z-index: 4;
   width: min(100%, 470px);
+  padding-bottom: var(--nav-gap);
   background: #000;
-  box-shadow: 0 -8px 14px #000b;
+}
+.dock::before {
+  content: "";
+  position: absolute;
+  inset: -14px 0 100%;
+  background: linear-gradient(transparent, #000);
+  pointer-events: none;
 }
 .tabs {
+  --tab-shift: 0%;
+  position: relative;
+  isolation: isolate;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  height: var(--nav-height);
-  border-top: 1px solid #242424;
-  padding-bottom: env(safe-area-inset-bottom);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: min(374px, 100% - 2 * var(--gutter));
+  height: 78px;
+  margin: 0 auto;
 }
+.tab-track {
+  position: absolute;
+  inset: 18px 0 0;
+  overflow: hidden;
+  border-radius: 30px;
+  background: #18191d;
+  box-shadow: inset 0 0 0 1px #36383e, 0 5px 16px #0006;
+}
+.tab-notch, .tab-liquid, .tab-liquid::before, .tab-liquid::after {
+  position: absolute;
+  pointer-events: none;
+}
+.tab-notch, .tab-liquid::before, .tab-liquid::after {
+  width: calc(100% / 3);
+  transform: translateX(var(--tab-shift));
+}
+.tab-notch { top: -2.5px; left: 0; }
+#home .tab-notch svg {
+  width: 92px;
+  height: 40px;
+  margin: auto;
+  stroke: #36383e;
+  stroke-width: 1;
+}
+.tab-liquid { inset: 0; }
+#home .tab-liquid svg { width: 0; height: 0; }
+.tab-liquid::before, .tab-liquid::after {
+  content: "";
+  top: 2px;
+  left: 0;
+  height: 46px;
+  background: #94d5ff;
+  clip-path: circle(23px at center);
+}
+.tab-liquid::after { clip-path: circle(16px at center); }
 .tabs button {
   position: relative;
+  padding: 26px 0 0;
   border: 0;
-  padding: 8px 0 10px;
-  color: #8d8d91;
+  border-radius: 28px;
+  color: #aaacb5;
   background: transparent;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 5px;
-  font-size: 12px;
-  font-weight: 550;
+  gap: 7px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 14px;
+  touch-action: manipulation;
 }
-.tabs [aria-current=page] { color: #fff; }
-.tabs [aria-current=page]::before {
-  content: '';
-  position: absolute;
-  width: 30px;
-  height: 2px;
-  background: white;
-  top: -1px;
-  border-radius: 8px;
+.tabs [aria-current=page] { color: #a7deff; }
+#home .tabs button svg { width: 24px; height: 24px; stroke-width: 2; }
+.tabs [aria-current=page] svg { color: #091a28; }
+.tabs [aria-current=page] :is(svg, .new-response) { transform: translateY(-13px); }
+@media (prefers-reduced-motion: no-preference) {
+  .tab-notch, .tab-liquid::before { transition: transform 390ms cubic-bezier(.36, 0, .14, 1); }
+  .tab-liquid { filter: url(#tab-goo); }
+  .tab-liquid::after { transition: transform 415ms cubic-bezier(.38, 0, .14, 1) 12ms; }
+  .tabs button { transition: color 180ms; }
+  .tabs button svg, .tabs .new-response {
+    transition: transform 210ms ease-out, color 100ms;
+  }
+  .tabs [aria-current=page] :is(svg, .new-response) {
+    transition: transform 250ms cubic-bezier(.18, .9, .3, 1.32) 150ms, color 90ms 205ms;
+  }
 }
-#home .tabs svg { width: 27px; height: 27px; }
 .new-response, .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--notification-dot); }
-.new-response { position: absolute; top: 10px; left: calc(50% + 13px); box-shadow: 0 0 0 2px #000; }
+.new-response { position: absolute; top: 24px; left: calc(50% + 9px); box-shadow: 0 0 0 2px #18191d; }
 #actions { display: flex; height: var(--actions-height); padding: 9px var(--gutter) 13px; gap: 10px; }
 .reaction {
   display: grid;
@@ -486,7 +539,6 @@ button.meeting-link { border: 0; padding: 0; background: transparent; color: inh
 }
 .portrait img[role=button] { cursor: zoom-in; -webkit-user-drag: none; }
 @media (max-width: 360px) {
-  .tabs button { font-size: 11px; }
   .chip { font-size: 11px; padding: 6px 8px; }
 }
 @media (max-height: 740px) {

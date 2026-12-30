@@ -26,6 +26,8 @@ const portraitObserver = typeof IntersectionObserver === "function" ? new Inters
 }, {rootMargin: "100px"}) : null;
 const view = $("view");
 const actions = $("actions");
+const tabBar = document.querySelector(".tabs");
+const tabButtons = tabBar.querySelectorAll("[data-tab]");
 const sheet = $("sheet");
 const sheetPages = [];
 
@@ -987,8 +989,10 @@ function renderHome({scroll = false} = {}) {
   actions.classList.toggle("search-actions", tab === "search");
   const roomsFromMessages = tab === "rooms" && teamOrigin === "messages";
   const activeTab = roomsFromMessages ? "meetings" : ["rooms", "profile"].includes(tab) ? "dashboard" : tab;
-  document.querySelectorAll("[data-tab]").forEach(node => {
-    node.setAttribute("aria-current", node.dataset.tab === activeTab ? "page" : "false");
+  tabButtons.forEach((node, index) => {
+    const selected = node.dataset.tab === activeTab;
+    node.setAttribute("aria-current", selected ? "page" : "false");
+    if (selected) tabBar.style.setProperty("--tab-shift", index * 100 + "%");
   });
   updateMessageBadge();
   if (tab === "dashboard") renderDashboard();
@@ -1212,7 +1216,7 @@ sheet.addEventListener("close", () => {
   if (!sheet.open) sheetPages.length = 0;
 });
 sheet.onclick = event => { if (event.target === sheet) sheet.close(); };
-document.querySelectorAll("[data-tab]").forEach(node => {
+tabButtons.forEach(node => {
   node.onclick = () => openTab(node.dataset.tab);
 });
 document.addEventListener("visibilitychange", () => {
