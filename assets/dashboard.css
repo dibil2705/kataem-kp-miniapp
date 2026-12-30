@@ -323,11 +323,11 @@
   text-align: left;
   letter-spacing: -.02em;
 }
-.resort-tile[value="arkhyz"] { --ridge: 20%; }
-.resort-tile[value="dombay"] { --ridge: 40%; }
-.resort-tile[value="elbrus"] { --ridge: 60%; }
-.resort-tile[value="sheregesh"] { --ridge: 80%; }
-.resort-tile[value="kirovsk"] { --ridge: 100%; }
+.resort-tile[value="arkhyz"], .team-overview[data-resort="arkhyz"] { --ridge: 20%; }
+.resort-tile[value="dombay"], .team-overview[data-resort="dombay"] { --ridge: 40%; }
+.resort-tile[value="elbrus"], .team-overview[data-resort="elbrus"] { --ridge: 60%; }
+.resort-tile[value="sheregesh"], .team-overview[data-resort="sheregesh"] { --ridge: 80%; }
+.resort-tile[value="kirovsk"], .team-overview[data-resort="kirovsk"] { --ridge: 100%; }
 .resort-tile svg {
   display: none;
   position: absolute;

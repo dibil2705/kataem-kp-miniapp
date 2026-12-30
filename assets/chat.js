@@ -116,6 +116,11 @@ function messageComposer(label, draft, outbox, {ready, apply, redraw}) {
   input.placeholder = label;
   input.setAttribute("aria-label", label);
   input.value = draft.text;
+  function resizeInput() {
+    input.style.height = "auto";
+    input.style.height = input.scrollHeight + "px";
+  }
+  if (draft.text) requestAnimationFrame(resizeInput);
   // Focus on the tap without asking the WebView to scroll the field into view.
   input.onmousedown = event => {
     if (event.button === 0 && document.activeElement !== input) event.preventDefault();
@@ -130,6 +135,7 @@ function messageComposer(label, draft, outbox, {ready, apply, redraw}) {
   };
   input.oninput = () => {
     draft.text = input.value;
+    resizeInput();
     updateComposerSend(form, ready());
   };
   form.onsubmit = event => {
@@ -139,6 +145,7 @@ function messageComposer(label, draft, outbox, {ready, apply, redraw}) {
     const key = window.crypto.randomUUID?.() || `msg-${Date.now()}-${Math.random().toString(36).slice(2)}`;
     const message = {id: key, client_key: key, body: text, self: true, sent_at: new Date().toISOString()};
     draft.text = input.value = "";
+    input.style.height = "";
     send.disabled = true;
     outbox.pending.push(message);
     queueChatMessage(outbox, message);
@@ -302,6 +309,16 @@ function chatLog(label) {
   return log;
 }
 
+function chatDayLabel(timestamp, today) {
+  if (timestamp.toDateString() === today.toDateString()) return "Сегодня";
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  if (timestamp.toDateString() === yesterday.toDateString()) return "Вчера";
+  const format = {day: "numeric", month: "long"};
+  if (timestamp.getFullYear() !== today.getFullYear()) format.year = "numeric";
+  return timestamp.toLocaleDateString("ru-RU", format);
+}
+
 function renderChatMessages(log, confirmed, emptyText, {scrollPosition, outbox, members = [], companion, openSender}) {
   const keys = new Set(confirmed.filter(item => item.self && item.client_key).map(item => item.client_key));
   outbox.pending = outbox.pending.filter(item => {
@@ -313,7 +330,8 @@ function renderChatMessages(log, confirmed, emptyText, {scrollPosition, outbox, 
   const items = [...confirmed, ...outbox.pending];
   const avatars = (companion ? [companion] : members).map(person =>
     [person.public_id, person.name, person.media, person.media_version]);
-  const signature = JSON.stringify([avatars, items.map(({controller, timer, ...item}) => item)]);
+  const today = new Date();
+  const signature = JSON.stringify([today.toDateString(), avatars, items.map(({controller, timer, ...item}) => item)]);
   if (signature === log.dataset.messages) return;
   const initial = log.dataset.messages === undefined;
   const atBottom = isChatAtLatest(log);
@@ -321,15 +339,21 @@ function renderChatMessages(log, confirmed, emptyText, {scrollPosition, outbox, 
   log.dataset.messages = signature;
   const messages = [];
   let run;
+  let day;
   for (const item of items) {
+    const timestamp = new Date(item.sent_at.endsWith("Z") ? item.sent_at : item.sent_at.replace(" ", "T") + "Z");
+    const validTime = Number.isFinite(timestamp.getTime());
+    if (validTime && day !== timestamp.toDateString()) {
+      day = timestamp.toDateString();
+      run = null;
+      messages.push(el("div", "chat-day", chatDayLabel(timestamp, today)));
+    }
     const system = item.kind === "leave";
     const bubble = el("article", system ? "team-system-message" : "team-message" + (item.self ? " own" : ""));
     bubble.dataset.messageId = item.client_key || item.id;
-    if (!system && (item.name || item.self)) bubble.append(el("strong", "", item.self ? "Ты" : item.name));
     bubble.append(el("p", "", item.body));
     const meta = el("div", "message-meta");
-    const timestamp = new Date(item.sent_at.endsWith("Z") ? item.sent_at : item.sent_at.replace(" ", "T") + "Z");
-    if (!Number.isNaN(timestamp.getTime())) {
+    if (validTime) {
       meta.append(el("time", "message-time",
         timestamp.toLocaleTimeString("ru-RU", {hour: "2-digit", minute: "2-digit"})));
     }
@@ -354,7 +378,9 @@ function renderChatMessages(log, confirmed, emptyText, {scrollPosition, outbox, 
     const sender = companion || members.find(person => person.public_id === item.sender_id);
     const key = sender?.public_id || item.sender_id || item.id;
     if (run?.key !== key) {
+      if (!companion && item.name) bubble.prepend(el("strong", "", item.name));
       const row = el("div", "incoming-run");
+      row.dataset.tone = String(members.indexOf(sender) % 4);
       const avatar = sender ? button("", "chat-avatar", () => openSender(sender)) : el("span", "chat-avatar");
       if (sender) avatar.setAttribute("aria-label", "Профиль · " + sender.name);
       avatar.append(portrait(sender || {name: item.name || "?"}, true));
@@ -364,7 +390,12 @@ function renderChatMessages(log, confirmed, emptyText, {scrollPosition, outbox, 
     }
     run.stack.append(bubble);
   }
-  log.replaceChildren(...(messages.length ? messages : [el("p", "sheet-caption", emptyText)]));
+  if (!messages.length) {
+    const empty = el("div", "chat-empty");
+    empty.append(icon(companion ? "chat" : "peak"), el("p", "", emptyText));
+    messages.push(empty);
+  }
+  log.replaceChildren(...messages);
   const last = items[items.length - 1];
   if (initial && scrollPosition !== null) {
     log.scrollTop = scrollPosition;

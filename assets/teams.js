@@ -626,7 +626,7 @@ function renderTeamDetail(area) {
 
 function teamChatSubtitle(room) {
   if (room.state === "open") {
-    const status = room.reserved_count ? "Ждём ответов · " + room.reserved_count : "Идёт набор";
+    const status = room.reserved_count ? `Ждём ответа (${room.reserved_count})` : "Идёт набор";
     return `${room.size} из ${room.capacity} · ${status}`;
   }
   const noun = teamMemberPlural.select(room.size);
@@ -636,40 +636,56 @@ function teamChatSubtitle(room) {
 
 function updateTeamInfo(info, room) {
   const reserved = room.reserved_places || [];
-  const signature = JSON.stringify([room.state, room.members, room.size, room.can_join, room.invited, room.can_invite,
+  const signature = JSON.stringify([room.title, room.date, room.resort, room.level, room.capacity,
+    room.state, room.members, room.size, room.can_join, room.invited, room.can_invite,
     room.reserved_count, room.reserved_for_you, reserved]);
   if (info.dataset.signature === signature) return;
   info.dataset.signature = signature;
   const overview = el("div", "team-overview");
-  const summary = el("div", "team-overview-text");
-  summary.append(el("h2", "team-room-title", room.title),
-    el("p", "team-location", [teamDate(room.date), options.resort[room.resort], teamLevel(room.level)].join(" · ")),
-    el("span", "team-state", {open: "Идёт набор", chat: "Набор завершён", closed: "Команда закрыта"}[room.state]));
-  overview.append(groupAvatar(room), summary);
+  const group = resortGroup(room.resort);
+  overview.dataset.resort = group?.all || "";
+  const state = el("span", "team-state", {open: "Идёт набор", chat: "Набор завершён", closed: "Команда закрыта"}[room.state]);
+  state.dataset.state = room.state;
+  const location = el("p", "team-location", options.resort[room.resort] || group?.name);
+  location.prepend(icon("pin"));
+  const details = el("div", "team-trip-details");
+  const date = new Date(room.date + "T12:00:00Z");
+  const day = el("span", "", date.toLocaleDateString("ru-RU", {timeZone: "UTC", day: "numeric", month: "long"}));
+  day.prepend(icon("date"));
+  const skill = el("span", "", room.level ? teamLevel(room.level) + " уровень" : teamLevel(room.level));
+  skill.prepend(icon("level"));
+  details.append(day, skill);
+  overview.append(state, el("h2", "team-room-title", room.title), location, details);
   const members = el("section", "team-roster");
   const rosterHeading = el("div", "team-roster-heading");
-  rosterHeading.append(el("h3", "sheet-section-title", `Участники · ${room.size} из ${room.capacity}`));
+  const rosterTitle = el("h3", "sheet-section-title", "Участники");
+  rosterTitle.append(el("span", "", `${room.size} из ${room.capacity}`));
+  rosterHeading.append(rosterTitle);
   if (room.can_invite) {
     rosterHeading.append(button("Пригласить участников", "round-button team-invite-button",
       () => showTeamInviteOptions(room), "plus"));
   }
   members.append(rosterHeading);
   for (const member of room.members) {
-    const name = el("span", "", member.name);
+    const name = el("span", "member-name", member.name);
     const item = button("", "team-member", () => {
       if (member.self) showRiderSheet(home.profile, true);
       else void showTeamMember(room, member);
     });
-    item.append(name);
-    const role = [member.host && "Создатель", member.self && "Ты"].filter(Boolean).join(" · ");
-    if (role) item.append(el("small", "", role));
+    item.append(portrait(member.self ? home.profile : {...member, invite_token: teamInviteToken}, true), name);
+    if (member.self) name.append(el("small", "", " · Ты"));
+    if (member.host) item.append(el("small", "member-host", "Создатель"));
     item.setAttribute("aria-label", "Анкета · " + member.name);
     item.append(icon("chevronNext"));
     members.append(item);
   }
   for (const place of reserved) {
     const row = el("div", "team-member team-reserved");
-    row.append(el("span", "", place.name), el("small", "", "Запрос отправлен"));
+    const pending = el("span", "member-pending");
+    pending.append(icon("clock"));
+    const label = el("span", "member-name", place.name);
+    label.append(el("small", "", "Запрос отправлен"));
+    row.append(pending, label);
     if (place.can_cancel) {
       row.append(button("Отменить запрос · " + place.name, "round-button team-release",
         () => confirmReleaseTeamPlace(room, place), "pass"));
@@ -683,13 +699,11 @@ function updateTeamInfo(info, room) {
   if (room.state === "closed") return;
   const actions = el("section", "team-room-actions");
   if (room.host && room.state === "open") {
-    actions.append(el("h3", "sheet-section-title", "Управление командой"));
-    const start = button("Завершить набор", "choice", () => finishTeamRecruiting(room));
+    const start = button("Завершить набор", "primary", () => finishTeamRecruiting(room));
     start.disabled = room.size < 2;
     actions.append(start, button("Отменить комнату", "choice team-danger", () => confirmTeamExit(room, "cancel")));
   } else if (room.joined) {
-    actions.append(el("h3", "sheet-section-title", "Участие в команде"),
-      button("Выйти из команды", "choice team-danger", () => confirmTeamExit(room, "leave")));
+    actions.append(button("Выйти из команды", "choice team-danger", () => confirmTeamExit(room, "leave")));
   } else {
     const join = button("Присоединиться", "primary", () => teamOperation(room.id, "join", {invite: teamInviteToken}));
     join.disabled = !room.can_join;
@@ -813,7 +827,7 @@ function updateTeamChat(area, room) {
   if (room.travel_tip && !tip.childElementCount) {
     const box = el("aside", "team-travel-tip");
     const close = button("Скрыть подсказку", "round-button", () => teamOperation(room.id, "hide_tip"), "pass");
-    box.append(el("p", "", "Едете из одного района? Можно скинуться на такси или поехать вместе на машине."), close);
+    box.append(icon("pin"), el("p", "", "Едете из одного района? Можно разделить стоимость такси или поехать на одной машине."), close);
     tip.append(box);
   } else if (!room.travel_tip) tip.replaceChildren();
 
