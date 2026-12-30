@@ -919,9 +919,22 @@ function showChatRequest(person) {
   showSheet("Запрос на общение", decisions, portrait(person), details(person, profileMenuButton(person)));
 }
 
+function closedGroupList(count, expanded, setExpanded) {
+  const archive = el("details", "closed-groups");
+  const heading = el("summary", "group-list-title", "Закрытые");
+  heading.append(el("span", "", String(count)), icon("chevronNext"));
+  archive.open = expanded;
+  archive.ontoggle = () => {
+    if (archive.isConnected) setExpanded(archive.open);
+  };
+  archive.append(heading);
+  return archive;
+}
+
 function renderGroupDialogs() {
   const findTeam = () => {
     teamSection = "available";
+    closedTeamsExpanded = false;
     void openTab("rooms");
   };
   const invites = home.team_invites || [];
@@ -942,14 +955,8 @@ function renderGroupDialogs() {
   }
   for (const room of active) view.append(dialogButton(room, true, notices.has(room.id)));
   if (closed.length) {
-    const archive = el("details", "closed-groups");
-    const heading = el("summary", "group-list-title", "Закрытые");
-    heading.append(el("span", "", String(closed.length)), icon("chevronNext"));
-    archive.open = closedGroupsExpanded;
-    archive.ontoggle = () => {
-      if (archive.isConnected) closedGroupsExpanded = archive.open;
-    };
-    archive.append(heading, ...closed.map(room => dialogButton(room, true)));
+    const archive = closedGroupList(closed.length, closedGroupsExpanded, expanded => { closedGroupsExpanded = expanded; });
+    archive.append(...closed.map(room => dialogButton(room, true)));
     view.append(archive);
   }
 }

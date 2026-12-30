@@ -1,4 +1,5 @@
 let teamSection = "available";
+let closedTeamsExpanded = false;
 let teamFilters = {date: "", level: "", resort: ""};
 let teamList = null;
 let teamRoomId = null;
@@ -68,6 +69,7 @@ function openTeam(id, origin = "rooms", data, inviteToken = null) {
 
 function openTeamList(section = teamSection) {
   const origin = teamOrigin;
+  if (section !== teamSection) closedTeamsExpanded = false;
   teamSection = section;
   clearTeamSelection();
   if (origin === "messages") return openTab("meetings", undefined, "groups");
@@ -295,12 +297,16 @@ function renderTeamList(area) {
     }
     return;
   }
-  if (teamSection === "mine") {
-    const active = rooms.filter(room => room.state !== "closed").sort((a, b) => a.date.localeCompare(b.date));
-    const closed = rooms.filter(room => room.state === "closed");
-    renderTeamCards(area, [...active, ...closed], teamList.first_date, room => openTeam(room.id));
-  } else {
-    renderTeamCards(area, rooms, teamList.first_date, room => openTeam(room.id));
+  const open = room => openTeam(room.id);
+  if (teamSection === "available") return renderTeamCards(area, rooms, teamList.first_date, open);
+
+  const active = rooms.filter(room => room.state !== "closed").sort((a, b) => a.date.localeCompare(b.date));
+  const closed = rooms.filter(room => room.state === "closed").sort((a, b) => b.date.localeCompare(a.date));
+  renderTeamCards(area, active, teamList.first_date, open);
+  if (closed.length) {
+    const archive = closedGroupList(closed.length, closedTeamsExpanded, expanded => { closedTeamsExpanded = expanded; });
+    renderTeamCards(archive, closed, teamList.first_date, open);
+    area.append(archive);
   }
 }
 

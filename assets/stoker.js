@@ -1781,6 +1781,7 @@ function renderChatMessages(log, confirmed, emptyText, {scrollPosition, outbox, 
 }
 ;
 let teamSection = "available";
+let closedTeamsExpanded = false;
 let teamFilters = {date: "", level: "", resort: ""};
 let teamList = null;
 let teamRoomId = null;
@@ -1850,6 +1851,7 @@ function openTeam(id, origin = "rooms", data, inviteToken = null) {
 
 function openTeamList(section = teamSection) {
   const origin = teamOrigin;
+  if (section !== teamSection) closedTeamsExpanded = false;
   teamSection = section;
   clearTeamSelection();
   if (origin === "messages") return openTab("meetings", undefined, "groups");
@@ -2077,12 +2079,16 @@ function renderTeamList(area) {
     }
     return;
   }
-  if (teamSection === "mine") {
-    const active = rooms.filter(room => room.state !== "closed").sort((a, b) => a.date.localeCompare(b.date));
-    const closed = rooms.filter(room => room.state === "closed");
-    renderTeamCards(area, [...active, ...closed], teamList.first_date, room => openTeam(room.id));
-  } else {
-    renderTeamCards(area, rooms, teamList.first_date, room => openTeam(room.id));
+  const open = room => openTeam(room.id);
+  if (teamSection === "available") return renderTeamCards(area, rooms, teamList.first_date, open);
+
+  const active = rooms.filter(room => room.state !== "closed").sort((a, b) => a.date.localeCompare(b.date));
+  const closed = rooms.filter(room => room.state === "closed").sort((a, b) => b.date.localeCompare(a.date));
+  renderTeamCards(area, active, teamList.first_date, open);
+  if (closed.length) {
+    const archive = closedGroupList(closed.length, closedTeamsExpanded, expanded => { closedTeamsExpanded = expanded; });
+    renderTeamCards(archive, closed, teamList.first_date, open);
+    area.append(archive);
   }
 }
 
@@ -3728,9 +3734,22 @@ function showChatRequest(person) {
   showSheet("Запрос на общение", decisions, portrait(person), details(person, profileMenuButton(person)));
 }
 
+function closedGroupList(count, expanded, setExpanded) {
+  const archive = el("details", "closed-groups");
+  const heading = el("summary", "group-list-title", "Закрытые");
+  heading.append(el("span", "", String(count)), icon("chevronNext"));
+  archive.open = expanded;
+  archive.ontoggle = () => {
+    if (archive.isConnected) setExpanded(archive.open);
+  };
+  archive.append(heading);
+  return archive;
+}
+
 function renderGroupDialogs() {
   const findTeam = () => {
     teamSection = "available";
+    closedTeamsExpanded = false;
     void openTab("rooms");
   };
   const invites = home.team_invites || [];
@@ -3751,14 +3770,8 @@ function renderGroupDialogs() {
   }
   for (const room of active) view.append(dialogButton(room, true, notices.has(room.id)));
   if (closed.length) {
-    const archive = el("details", "closed-groups");
-    const heading = el("summary", "group-list-title", "Закрытые");
-    heading.append(el("span", "", String(closed.length)), icon("chevronNext"));
-    archive.open = closedGroupsExpanded;
-    archive.ontoggle = () => {
-      if (archive.isConnected) closedGroupsExpanded = archive.open;
-    };
-    archive.append(heading, ...closed.map(room => dialogButton(room, true)));
+    const archive = closedGroupList(closed.length, closedGroupsExpanded, expanded => { closedGroupsExpanded = expanded; });
+    archive.append(...closed.map(room => dialogButton(room, true)));
     view.append(archive);
   }
 }
