@@ -3,6 +3,84 @@ let backSwipeSettling = false;
 const reduceNavigationMotion = matchMedia("(prefers-reduced-motion: reduce)");
 const backButtonPages = new WeakMap();
 
+const tabBar = document.querySelector(".tabs");
+const tabButtons = Array.from(tabBar.querySelectorAll("[data-tab]"));
+let currentTabIndex = 0;
+let tabGesture = null;
+let suppressDragClick = false;
+
+function moveTabIndicator(position) {
+  const index = Math.round(position);
+  tabBar.style.setProperty("--tab-shift", position * 100 + "%");
+  // Stretch halfway between icons and round out as the lens reaches a stop.
+  tabBar.style.setProperty("--tab-stretch", 1.1 + Math.abs(position - index));
+  tabButtons.forEach((button, i) => button.classList.toggle("tab-selected", i === index));
+}
+
+function selectNavigationTab(name) {
+  currentTabIndex = tabButtons.findIndex(button => button.dataset.tab === name);
+  tabButtons.forEach((button, i) => button.setAttribute("aria-current", i === currentTabIndex ? "page" : "false"));
+  if (!tabGesture) moveTabIndicator(currentTabIndex);
+}
+
+tabBar.addEventListener("pointerdown", event => {
+  const button = event.target.closest("[data-tab]");
+  if (!button || !event.isPrimary || event.button !== 0 || tabGesture) return;
+  button.setPointerCapture(event.pointerId);
+  const index = tabButtons.indexOf(button);
+  tabGesture = {id: event.pointerId, startX: event.clientX, bounds: tabBar.getBoundingClientRect(),
+    index, dragging: false};
+  tabBar.toggleAttribute("data-held", true);
+  moveTabIndicator(index);
+});
+
+function trackTabGesture(event) {
+  const gesture = tabGesture;
+  if (!gesture || gesture.id !== event.pointerId) return;
+  if (!gesture.dragging && Math.abs(event.clientX - gesture.startX) < 5) return;
+  gesture.dragging = true;
+  tabBar.toggleAttribute("data-dragging", true);
+  const slot = gesture.bounds.width / tabButtons.length;
+  const position = (event.clientX - gesture.bounds.left) / slot - .5;
+  const clamped = Math.max(0, Math.min(tabButtons.length - 1, position));
+  const index = Math.round(clamped);
+  if (index !== gesture.index) {
+    gesture.index = index;
+    try { telegram?.HapticFeedback?.selectionChanged?.(); } catch { /* Optional on older clients. */ }
+  }
+  moveTabIndicator(clamped);
+}
+
+function finishTabGesture(event) {
+  const gesture = tabGesture;
+  if (!gesture || (event.pointerId != null && event.pointerId !== gesture.id)) return;
+  const released = event.type === "pointerup";
+  if (released) trackTabGesture(event);
+  tabGesture = null;
+  tabBar.removeAttribute("data-held");
+  tabBar.removeAttribute("data-dragging");
+  const outside = event.clientY < gesture.bounds.top - 48 || event.clientY > gesture.bounds.bottom + 48;
+  // Pointer capture can deliver a click to the starting button after a drag.
+  suppressDragClick = true;
+  if (released && !outside && (!gesture.dragging || gesture.index !== currentTabIndex)) {
+    void openTab(tabButtons[gesture.index].dataset.tab);
+  } else {
+    moveTabIndicator(currentTabIndex);
+  }
+}
+
+tabBar.addEventListener("pointermove", trackTabGesture);
+for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+  tabBar.addEventListener(type, finishTabGesture);
+}
+window.addEventListener("blur", finishTabGesture);
+tabBar.addEventListener("contextmenu", event => event.preventDefault());
+tabBar.addEventListener("click", event => {
+  const button = event.target.closest("[data-tab]");
+  if (button && (!suppressDragClick || event.detail === 0)) void openTab(button.dataset.tab);
+  suppressDragClick = false;
+});
+
 function cloneBackContent(source) {
   const content = source.cloneNode(true);
   content.removeAttribute("id");
@@ -163,6 +241,7 @@ function trackBackSwipe(event) {
 }
 
 document.addEventListener("touchstart", event => {
+  if (event.target.closest?.(".tabs")) return;
   const interrupted = takeBackSwipe();
   if (interrupted?.locked) void finishBackSwipe(interrupted);
   const field = event.target.closest?.("input, textarea, select, video");
