@@ -37,6 +37,8 @@ const paths = {
   peak: "M2 20 10 5l5 9 3-5 5 11H2Zm5-9 3 2 3-2",
   date: "M4 6q0-2 2-2h12q2 0 2 2v13q0 2-2 2H6q-2 0-2-2ZM8 2v5m8-5v5M4 10h16",
   edit: "m4 15 12-12 5 5L9 20l-6 1zM14 5l5 5",
+  eye: "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0",
+  play: "M7 4v16l13-8Z",
   pass: "M5 5l14 14M5 19 19 5",
   note: "M20 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2ZM3 6l9 7 9-7",
   like: "M12 21C9 18 2 13.5 2 8a5.5 5.5 0 0 1 10-3 5.5 5.5 0 0 1 10 3c0 5.5-7 10-10 13Z",
@@ -520,22 +522,25 @@ function profileMenuButton(person) {
   return button("Действия с анкетой", "round-button friend-menu", () => safetyMenu(person), "more");
 }
 
+function ridingInfo(person) {
+  const sport = {ski: "Лыжи", snow: "Сноуборд", both: "Лыжи и сноуборд"}[person.sport];
+  return [
+    ["pin", "Курорт", options.resort[person.resort]],
+    [person.sport === "snow" ? "snow" : "ski", "Снаряжение", sport],
+    ["level", "Уровень", options.level[person.level]],
+    ["peak", "Стиль", options.style[person.style]],
+    ["date", "Катаюсь до", person.season ? "конца сезона" : formatDate(person.until)]
+  ];
+}
+
 function details(person, menu = null) {
   const info = el("div", "rider-info");
   const title = el("div", "name-row");
   title.append(el("h2", "rider-name", person.name + ", " + person.age));
-  if (tab === "profile") {
-    title.append(button("Редактировать профиль", "round-button", editOwn, "edit"));
-  } else if (menu) title.append(menu);
+  if (menu) title.append(menu);
   const chips = el("div", "chips");
-  const until = person.season ? "До конца сезона" : "До " + formatDate(person.until);
-  const items = [
-    ["pin", options.resort[person.resort]],
-    [person.sport === "snow" ? "snow" : "ski", {ski: "Лыжи", snow: "Сноуборд", both: "Лыжи и сноуборд"}[person.sport]],
-    ["level", options.level[person.level] + " уровень"],
-    ["peak", options.style[person.style]], ["date", until]
-  ];
-  for (const [symbol, label] of items) {
+  for (const [symbol, , value] of ridingInfo(person)) {
+    const label = symbol === "level" ? value + " уровень" : symbol === "date" ? "До " + value : value;
     const chip = el("span", "chip", label);
     chip.prepend(icon(symbol));
     chips.append(chip);
@@ -546,37 +551,74 @@ function details(person, menu = null) {
   return info;
 }
 
-function renderCard(person) {
-  const picture = portrait(person, false, tab === "search" && pendingSearch);
-  if (tab === "search") {
-    let menu = null;
-    if (!pendingSearch) {
-      const more = button("•••", "more", () => safetyMenu(person));
-      more.setAttribute("aria-label", "Жалоба или блокировка");
-      if (person.media === "video") menu = more;
-      else picture.append(more);
-    }
-    const card = el("article", "search-card");
-    card.append(picture, details(person, menu));
-    enableCardSwipe(card, person);
-    view.append(card);
-  } else {
-    view.append(picture, details(person));
+function renderOwnProfile(person) {
+  const expired = person.until < home.today;
+  const active = !expired && !person.paused;
+  const previewCard = () => {
+    const card = el("article", "own-preview");
+    card.append(portrait(person), details(person));
+    showSheet("Как меня видят", card);
+    sheet.addEventListener("close", () => card.remove(), {once: true});
+  };
+  const header = el("header", "own-header");
+  header.dataset.resort = resortGroup(person.resort)?.all || "";
+  const bar = el("div", "own-bar");
+  bar.append(
+    button("На главную", "round-button", () => openTab("dashboard"), "chevronBack"),
+    el("h1", "meetings-title", "Мой профиль"),
+    button("Посмотреть анкету", "round-button", previewCard, "eye")
+  );
+  const avatar = button("", "own-avatar", () => {
+    const src = avatar.querySelector("img")?.src;
+    if (person.media === "photo" && src) showPhoto(person, src);
+    else if (person.media) previewCard();
+    else editOwn();
+  });
+  avatar.setAttribute("aria-label", person.media === "photo" ? "Открыть фото" :
+    person.media ? "Открыть видео" : "Добавить фото или видео");
+  avatar.append(portrait(person, true));
+  if (person.media !== "photo") avatar.append(icon(person.media ? "play" : "plus"));
+  const status = el("p", "own-status", expired ? "Период катания закончился" :
+    person.paused ? "Анкета на паузе" : "В поиске");
+  status.classList.toggle("is-active", active);
+  header.append(bar, avatar, el("h2", "rider-name", person.name + ", " + person.age), status);
+  if (person.bio) header.append(el("blockquote", "own-bio", person.bio));
+  const edit = button("Редактировать профиль", "own-edit", editOwn);
+  edit.prepend(icon("edit"));
+  header.append(edit);
+
+  const info = el("dl", "own-riding");
+  for (const [symbol, label, value] of ridingInfo(person)) {
+    const row = el("div", "");
+    const term = el("dt", "", label);
+    term.prepend(icon(symbol));
+    row.append(term, el("dd", "", value));
+    info.append(row);
   }
-  if (tab === "profile") {
-    const {paused, until} = person;
-    const expired = until < home.today;
-    if (paused || expired) view.append(el("p", "profile-status", expired ? "Период катания закончился" : "Анкета на паузе"));
-    actions.append(button(expired ? "Обновить даты" : paused ? "Возобновить поиск" : "Найти компанию", "primary",
-      () => expired ? editOwn() : paused ? act("resume") : openTab("search")));
-    if (!paused && !expired) actions.append(pauseButton());
-  } else if (tab === "search") {
-    actions.append(
-      button("Пропустить", "reaction", () => act("pass", person), "pass"),
-      button("Отклик с сообщением", "reaction", () => showNote(person), "note"),
-      button("Хочу кататься вместе", "reaction positive", () => act("like", person), "like")
-    );
+  view.append(header, info);
+  actions.append(button(expired ? "Обновить даты" : person.paused ? "Возобновить поиск" : "Найти компанию",
+    "primary", () => expired ? editOwn() : person.paused ? act("resume") : openTab("search")));
+  if (active) actions.append(pauseButton());
+}
+
+function renderSearchCard(person) {
+  const picture = portrait(person, false, pendingSearch);
+  let menu = null;
+  if (!pendingSearch) {
+    const more = button("•••", "more", () => safetyMenu(person));
+    more.setAttribute("aria-label", "Жалоба или блокировка");
+    if (person.media === "video") menu = more;
+    else picture.append(more);
   }
+  const card = el("article", "search-card");
+  card.append(picture, details(person, menu));
+  enableCardSwipe(card, person);
+  view.append(card);
+  actions.append(
+    button("Пропустить", "reaction", () => act("pass", person), "pass"),
+    button("Отклик с сообщением", "reaction", () => showNote(person), "note"),
+    button("Хочу кататься вместе", "reaction positive", () => act("like", person), "like")
+  );
 }
 
 function pauseButton() {
@@ -921,7 +963,7 @@ function updateMessageBadge() {
 function updateActionControls() {
   $("home").toggleAttribute("data-action-pending", loading);
   for (const control of document.querySelectorAll(
-    "#actions button, .admin-remove, .name-row .round-button, .friend-toggle, .friend-menu, .friend-remove, .resort-save, .friend-decision, .chat-decision"
+    "#actions button, .own-edit, .admin-remove, .name-row .round-button, .friend-toggle, .friend-menu, .friend-remove, .resort-save, .friend-decision, .chat-decision"
   )) {
     control.disabled = loading || control.hasAttribute("data-friend-waiting");
   }
@@ -943,13 +985,13 @@ function renderHome({scroll = false} = {}) {
   });
   updateMessageBadge();
   if (tab === "dashboard") renderDashboard();
-  else if (!directThread && !(tab === "rooms" && teamRoomId)) view.append(el("h1", "meetings-title", {profile: "Мой профиль", search: "Поиск", meetings: "Сообщения",
+  else if (tab === "profile") renderOwnProfile(home.profile);
+  else if (!directThread && !(tab === "rooms" && teamRoomId)) view.append(el("h1", "meetings-title", {search: "Поиск", meetings: "Сообщения",
     rooms: roomsFromMessages ? "Сообщения" : "Поиск команд"}[tab]));
   if (tab === "rooms") renderRooms();
-  if (tab === "profile") renderCard(home.profile);
   if (tab === "meetings") renderMeetings();
   if (tab === "search" && !standby()) {
-    if (home.candidate) renderCard(home.candidate);
+    if (home.candidate) renderSearchCard(home.candidate);
     else if (pendingSearch) view.append(el("p", "profile-status", "Обновляем поиск…"));
     else empty("Ты всех посмотрел", "Пока больше нет подходящих анкет.", "Обновить", () => openTab("search"));
   }
