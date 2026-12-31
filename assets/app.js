@@ -326,9 +326,7 @@ async function submitProfile() {
     const destination = editing ? "profile" : "dashboard";
     editing = false;
     clearMedia();
-    if (destination === "dashboard" && updatedHome && teamStartToken) await openTeamInviteLink(updatedHome, teamStartToken);
-    else await openTab(destination, updatedHome);
-    try { telegram?.HapticFeedback?.notificationOccurred("success"); } catch { /* Optional feedback. */ }
+    await openSavedProfile(destination, updatedHome);
   } catch (error) {
     setError("submit-error", error.message || "Не удалось сохранить анкету. Попробуй ещё раз.");
   } finally {
@@ -336,6 +334,25 @@ async function submitProfile() {
     $("next").firstChild.textContent = editing ? "Сохранить " : "Создать анкету ";
     $("next").removeAttribute("aria-busy");
     updateNext();
+  }
+}
+
+async function openSavedProfile(destination, data) {
+  const retry = $("startup-retry");
+  retry.disabled = true;
+  try {
+    if (destination === "dashboard" && data && teamStartToken) await openTeamInviteLink(data, teamStartToken);
+    else await openTab(destination, data);
+    try { telegram?.HapticFeedback?.notificationOccurred("success"); } catch { /* Optional feedback. */ }
+  } catch (error) {
+    console.error("Could not open the saved profile", error);
+    swapScreen("startup");
+    $("startup-message").textContent = "Анкета сохранена. Не удалось открыть приложение.";
+    document.querySelector(".startup-spinner").hidden = true;
+    retry.hidden = false;
+    retry.onclick = () => openSavedProfile(destination, data);
+  } finally {
+    retry.disabled = false;
   }
 }
 

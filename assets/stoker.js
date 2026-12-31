@@ -1,5 +1,5 @@
 window.MINI_APP_API_BASE = "https://elza-hillier-jayde.ngrok-free.dev";
-window.MINI_APP_API_FALLBACK = "https://6de0920cbcba21.app.lhr.life";
+window.MINI_APP_API_FALLBACK = "https://9b06c26b1fe108.app.lhr.life";
 window.MINI_APP_API_MANIFEST = "https://api.github.com/repos/dibil2705/kataem-kp-miniapp/contents/assets/connection.json?ref=main";
 ;
 const $ = (id) => document.getElementById(id);
@@ -330,9 +330,7 @@ async function submitProfile() {
     const destination = editing ? "profile" : "dashboard";
     editing = false;
     clearMedia();
-    if (destination === "dashboard" && updatedHome && teamStartToken) await openTeamInviteLink(updatedHome, teamStartToken);
-    else await openTab(destination, updatedHome);
-    try { telegram?.HapticFeedback?.notificationOccurred("success"); } catch { /* Optional feedback. */ }
+    await openSavedProfile(destination, updatedHome);
   } catch (error) {
     setError("submit-error", error.message || "Не удалось сохранить анкету. Попробуй ещё раз.");
   } finally {
@@ -340,6 +338,25 @@ async function submitProfile() {
     $("next").firstChild.textContent = editing ? "Сохранить " : "Создать анкету ";
     $("next").removeAttribute("aria-busy");
     updateNext();
+  }
+}
+
+async function openSavedProfile(destination, data) {
+  const retry = $("startup-retry");
+  retry.disabled = true;
+  try {
+    if (destination === "dashboard" && data && teamStartToken) await openTeamInviteLink(data, teamStartToken);
+    else await openTab(destination, data);
+    try { telegram?.HapticFeedback?.notificationOccurred("success"); } catch { /* Optional feedback. */ }
+  } catch (error) {
+    console.error("Could not open the saved profile", error);
+    swapScreen("startup");
+    $("startup-message").textContent = "Анкета сохранена. Не удалось открыть приложение.";
+    document.querySelector(".startup-spinner").hidden = true;
+    retry.hidden = false;
+    retry.onclick = () => openSavedProfile(destination, data);
+  } finally {
+    retry.disabled = false;
   }
 }
 
@@ -4130,12 +4147,25 @@ async function enterTelegramApp() {
     const room = /^team_([0-9a-f]{16})$/.exec(start)?.[1];
     const requestId = /^request_([0-9a-f]{16})$/.exec(start)?.[1];
     const dialogId = /^dialog_([0-9a-f]{16})$/.exec(start)?.[1];
-    if (data.registered && teamStartToken) {
+    if (!data.registered) {
+      await openTab("dashboard", data);
+      if (start === "register") showStep(1);
+    } else if (start === "friends") {
+      await openTab("dashboard", data);
+      showFriends();
+    } else if (start === "dates") {
+      await openTab("profile", data);
+      if (data.profile.until < data.today) await editOwn();
+    } else if (start === "rooms" && data.settings?.teams) {
+      await openTab("rooms", data);
+    } else if (start === "messages") {
+      await openTab("meetings", data);
+    } else if (teamStartToken) {
       await openTeamInviteLink(data, teamStartToken);
     } else if (room && data.settings?.teams && [data.group_dialogs, data.team_invites]
       .some(rooms => rooms?.some(team => team.id === room))) {
       openTeam(room, "messages", data);
-    } else if (data.registered && (requestId || dialogId)) {
+    } else if (requestId || dialogId) {
       await openTab("meetings", data, "matches");
       const request = chatRequests(data).find(person => person.public_id === requestId);
       const dialog = data.matches.find(person => person.public_id === (dialogId || requestId));

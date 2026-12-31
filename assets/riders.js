@@ -1236,12 +1236,25 @@ async function enterTelegramApp() {
     const room = /^team_([0-9a-f]{16})$/.exec(start)?.[1];
     const requestId = /^request_([0-9a-f]{16})$/.exec(start)?.[1];
     const dialogId = /^dialog_([0-9a-f]{16})$/.exec(start)?.[1];
-    if (data.registered && teamStartToken) {
+    if (!data.registered) {
+      await openTab("dashboard", data);
+      if (start === "register") showStep(1);
+    } else if (start === "friends") {
+      await openTab("dashboard", data);
+      showFriends();
+    } else if (start === "dates") {
+      await openTab("profile", data);
+      if (data.profile.until < data.today) await editOwn();
+    } else if (start === "rooms" && data.settings?.teams) {
+      await openTab("rooms", data);
+    } else if (start === "messages") {
+      await openTab("meetings", data);
+    } else if (teamStartToken) {
       await openTeamInviteLink(data, teamStartToken);
     } else if (room && data.settings?.teams && [data.group_dialogs, data.team_invites]
       .some(rooms => rooms?.some(team => team.id === room))) {
       openTeam(room, "messages", data);
-    } else if (data.registered && (requestId || dialogId)) {
+    } else if (requestId || dialogId) {
       await openTab("meetings", data, "matches");
       const request = chatRequests(data).find(person => person.public_id === requestId);
       const dialog = data.matches.find(person => person.public_id === (dialogId || requestId));
