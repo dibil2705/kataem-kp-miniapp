@@ -101,12 +101,8 @@
   border: 1px solid #414145;
   border-radius: 32px;
   background: transparent;
-  color: #d5d5d8;
+  color: #ebebee;
   text-align: left;
-}
-.dashboard-route-people {
-  border-color: #72c4ff;
-  color: #9bd6ff;
 }
 #home .dashboard-route svg:last-child {
   margin-left: auto;
@@ -122,7 +118,8 @@
   .dashboard-route svg:last-child { transition: transform .16s ease; }
   #home .dashboard-route:active svg:last-child { transform: translateX(4px) rotate(45deg); }
 }
-.dashboard-bar button:active, .dashboard-route:active { border-color: var(--accent); }
+.dashboard-bar button:active { border-color: var(--accent); }
+.dashboard-route:active { border-color: #96969b; }
 .dashboard-location:active, .dashboard-invite:active { opacity: .7; }
 .dashboard-invite {
   border: 0;

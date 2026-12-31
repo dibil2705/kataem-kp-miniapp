@@ -2,6 +2,8 @@ let teamSection = "available";
 let closedTeamsExpanded = false;
 let teamFilters = {date: "", level: "", resort: ""};
 let teamList = null;
+let loadedTeamQuery = null;
+let loadedTeamResort = null;
 let teamRoomId = null;
 let teamRoom = null;
 let teamRevision = 0;
@@ -78,32 +80,51 @@ function openTeamList(section = teamSection) {
   void refreshTeams();
 }
 
+function openTeamSearch() {
+  if (tab === "rooms" && teamRoomId) clearTeamSelection();
+  teamSection = "available";
+  window.scrollTo(0, 0);
+  return openTab("rooms");
+}
+
+function teamSearchQuery() {
+  const filters = {...teamFilters, resort: teamSearchResort()};
+  return new URLSearchParams(Object.entries(filters).filter(([, value]) => value)).toString();
+}
+
 async function refreshTeams() {
   if (!$("team-content") || teamWriting) return;
   const revision = ++teamRevision;
   teamReading = true;
-  const filters = {...teamFilters, resort: teamSearchResort()};
-  const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value));
+  const query = teamSearchQuery();
+  const resort = home.profile.resort;
   const route = teamRoomId ? "teams/" + teamRoomId + teamInviteQuery() : "teams?" + query;
-  const previous = teamRoomId ? teamRoom : teamList;
+  const currentList = loadedTeamQuery === query && loadedTeamResort === resort;
+  const previous = teamRoomId ? teamRoom : currentList ? teamList : null;
   try {
     const data = await teamRequest(versionedRoute(route, previous?.version));
     if (revision !== teamRevision || tab !== "rooms") return;
+    if (!teamRoomId && (query !== teamSearchQuery() || resort !== home.profile.resort)) return;
     if (data.unchanged && !teamError) {
       if (hasTeamChat(teamRoom) && !teamInfoOpen) updateTeamChat($("team-content"), teamRoom);
-      return;
+      return true;
     }
     if (data.unchanged) {
       teamError = "";
       drawTeams();
-      return;
+      return true;
     }
     const changed = Boolean(teamError) || JSON.stringify(data) !== JSON.stringify(previous);
     teamError = "";
     if (teamRoomId) teamRoom = data;
-    else teamList = data;
+    else {
+      teamList = data;
+      loadedTeamQuery = query;
+      loadedTeamResort = resort;
+    }
     if (changed) drawTeams();
     else if (hasTeamChat(teamRoom) && !teamInfoOpen) updateTeamChat($("team-content"), teamRoom);
+    return true;
   } catch (error) {
     if (revision !== teamRevision || tab !== "rooms") return;
     if (teamRoomId && error.status === 404) {
@@ -117,6 +138,18 @@ async function refreshTeams() {
     }
   } finally {
     if (revision === teamRevision) teamReading = false;
+  }
+}
+
+async function openRiderSearch(event) {
+  const control = event.currentTarget;
+  control.disabled = true;
+  try {
+    if (!await refreshTeams() || !control.isConnected || teamList?.has_open_teams !== false) return;
+    teamSearchBackPage = captureBackPage();
+    await openTab("search");
+  } finally {
+    control.disabled = false;
   }
 }
 
@@ -265,7 +298,7 @@ function renderTeamList(area) {
       select.onchange = () => {
         field.classList.toggle("active", select.selectedIndex > 0);
         teamFilters[key] = select.value;
-        if (teamList && !teamList.available.length) drawTeams();
+        drawTeams();
         void refreshTeams();
       };
     }
@@ -275,25 +308,20 @@ function renderTeamList(area) {
     area.append(el("p", "sheet-caption", teamError), button("Повторить", "choice", refreshTeams));
     return;
   }
-  if (!teamList) {
+  if (!teamList || loadedTeamQuery !== teamSearchQuery() || loadedTeamResort !== home.profile.resort) {
     area.append(el("p", "sheet-caption", "Загружаем команды…"));
     return;
   }
   const rooms = teamList[teamSection];
   if (!rooms.length) {
-    const mine = teamSection === "mine";
-    const filtered = !mine && area.querySelector(".team-filter.active");
-    if (filtered) {
-      area.append(listEmpty("peak", "Нет подходящих команд", "Попробуй изменить условия поиска.",
-        "Сбросить фильтры", () => {
-          teamFilters = {date: "", level: "", resort: group?.all || ""};
-          drawTeams();
-          void refreshTeams();
-        }));
+    if (teamSection === "mine") {
+      area.append(listEmpty("peak", "У тебя пока нет команд", "Найди компанию на склоне или собери свою.",
+        "Найти команду", () => openTeamList("available")));
+    } else if (teamList.has_open_teams === false) {
+      area.append(listEmpty("peak", "Пока нет открытых команд", "Можно найти компанию среди райдеров.",
+        "Поиск райдеров", openRiderSearch));
     } else {
-      area.append(listEmpty("peak", mine ? "У тебя пока нет команд" : "Пока нет открытых команд",
-        mine ? "Найди компанию на склоне или собери свою." : "Создай команду, чтобы к тебе могли присоединиться.",
-        mine ? "Найти команду" : "Создать команду", mine ? () => openTeamList("available") : showTeamBuilder));
+      area.append(el("p", "sheet-caption", "Нет команд по этим фильтрам. Попробуй изменить условия поиска."));
     }
     return;
   }

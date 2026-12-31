@@ -23,6 +23,11 @@ function selectNavigationTab(name) {
   if (!tabGesture) moveTabIndicator(currentTabIndex);
 }
 
+function openNavigationTab(name) {
+  if (name === "rooms") return openTeamSearch();
+  return openTab(name);
+}
+
 tabBar.addEventListener("pointerdown", event => {
   const button = event.target.closest("[data-tab]");
   if (!button || !event.isPrimary || event.button !== 0 || tabGesture) return;
@@ -62,8 +67,8 @@ function finishTabGesture(event) {
   const outside = event.clientY < gesture.bounds.top - 48 || event.clientY > gesture.bounds.bottom + 48;
   // Pointer capture can deliver a click to the starting button after a drag.
   suppressDragClick = true;
-  if (released && !outside && (!gesture.dragging || gesture.index !== currentTabIndex)) {
-    void openTab(tabButtons[gesture.index].dataset.tab);
+  if (released && !outside && (!gesture.dragging || gesture.index !== currentTabIndex || tab === "search")) {
+    void openNavigationTab(tabButtons[gesture.index].dataset.tab);
   } else {
     moveTabIndicator(currentTabIndex);
   }
@@ -77,7 +82,7 @@ window.addEventListener("blur", finishTabGesture);
 tabBar.addEventListener("contextmenu", event => event.preventDefault());
 tabBar.addEventListener("click", event => {
   const button = event.target.closest("[data-tab]");
-  if (button && (!suppressDragClick || event.detail === 0)) void openTab(button.dataset.tab);
+  if (button && (!suppressDragClick || event.detail === 0)) void openNavigationTab(button.dataset.tab);
   suppressDragClick = false;
 });
 
@@ -134,7 +139,7 @@ function backSwipeTarget() {
     return {surface: view, back: () => control.click(), previous: backButtonPages.get(control),
       current: () => current(control)};
   }
-  if (tab === "profile" || (tab === "rooms" && !teamRoomId)) {
+  if (tab === "profile") {
     const anchor = view.firstElementChild;
     return {surface: view, back: () => openTab("dashboard"), previous: dashboardBackPage,
       current: () => Boolean(anchor && current(anchor))};

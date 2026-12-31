@@ -6,6 +6,7 @@
   padding: 8px 0 16px;
 }
 .team-heading .meetings-title { padding: 0; }
+.rider-search-heading { justify-content: flex-start; }
 .team-destination {
   display: flex;
   align-items: center;

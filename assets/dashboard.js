@@ -26,10 +26,7 @@ function renderDashboard() {
   hero.append(activeLocation, title);
 
   const routes = el("div", "dashboard-routes");
-  routes.append(
-    dashboardRoute("Поиск команд", "people", () => openTab("rooms")),
-    dashboardRoute("Поиск райдеров", "like", () => openTab("search"))
-  );
+  routes.append(dashboardRoute("Поиск команд", "people", openTeamSearch));
   const invite = button("Пригласить друзей", "dashboard-invite", showInvite);
   invite.prepend(icon("share"));
   const scene = el("div", "dashboard-scene");

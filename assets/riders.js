@@ -5,6 +5,7 @@ let closedGroupsExpanded = false;
 let selectedHistory = null;
 let historyBackPage = null;
 let dashboardBackPage = null;
+let teamSearchBackPage = null;
 let preview;
 let loading = false;
 let pendingSearch = false;
@@ -597,7 +598,7 @@ function renderOwnProfile(person) {
   }
   view.append(header, info);
   actions.append(button(expired ? "Обновить даты" : person.paused ? "Возобновить поиск" : "Найти компанию",
-    "primary", () => expired ? editOwn() : person.paused ? act("resume") : openTab("search")));
+    "primary", () => expired ? editOwn() : person.paused ? act("resume") : openTeamSearch()));
   if (active) actions.append(pauseButton());
 }
 
@@ -760,7 +761,7 @@ function renderReactionHistory() {
   }
   if (!history.length) {
     return empty("История пока пуста", "Здесь появятся пропущенные анкеты, отправленные и взаимные отклики.",
-      "Найти компанию", () => openTab("search"));
+      "Найти компанию", openTeamSearch);
   }
   for (const person of history) {
     const row = el("div", "meeting-row history-row has-remove");
@@ -859,7 +860,7 @@ function renderMeetings() {
   if (requests.length) renderChatRequests(requests);
   if (!home.matches.length && !requests.length) {
     return view.append(listEmpty("chat", "Пока нет личных чатов", "После взаимной симпатии здесь появится переписка.",
-      "Найти компанию", () => openTab("search")));
+      "Найти компанию", openTeamSearch));
   }
   if (requests.length && home.matches.length) view.append(el("h2", "list-label", "Переписки"));
   for (const person of home.matches) {
@@ -986,12 +987,17 @@ function renderHome({scroll = false} = {}) {
   draggingCard = false;
   actions.classList.toggle("search-actions", tab === "search");
   const roomsFromMessages = tab === "rooms" && teamOrigin === "messages";
-  const activeTab = roomsFromMessages ? "meetings" : ["rooms", "profile"].includes(tab) ? "dashboard" : tab;
+  const activeTab = roomsFromMessages ? "meetings" : {profile: "dashboard", search: "rooms"}[tab] || tab;
   selectNavigationTab(activeTab);
   updateMessageBadge();
   if (tab === "dashboard") renderDashboard();
   else if (tab === "profile") renderOwnProfile(home.profile);
-  else if (!directThread && !(tab === "rooms" && teamRoomId)) view.append(el("h1", "meetings-title", {search: "Поиск", meetings: "Сообщения",
+  else if (tab === "search") {
+    const header = el("div", "team-heading rider-search-heading");
+    const back = button("К поиску команд", "round-button", openTeamSearch, "chevronBack");
+    header.append(swipeBackButton(back, teamSearchBackPage), el("h1", "meetings-title", "Поиск райдеров"));
+    view.append(header);
+  } else if (!directThread && !(tab === "rooms" && teamRoomId)) view.append(el("h1", "meetings-title", {meetings: "Сообщения",
     rooms: roomsFromMessages ? "Сообщения" : "Поиск команд"}[tab]));
   if (tab === "rooms") renderRooms();
   if (tab === "meetings") renderMeetings();
@@ -1059,14 +1065,15 @@ async function openTab(destination, data, section) {
     updateHome(data);
   }
   if (!home?.registered) return swapScreen("welcome");
-  if (tab === "dashboard" && !$("home").hidden && ["profile", "rooms"].includes(destination)) {
+  if (tab === "dashboard" && !$("home").hidden && destination === "profile") {
     dashboardBackPage = captureBackPage();
-  } else if (!["profile", "rooms"].includes(destination)) {
+  } else if (destination !== "profile") {
     dashboardBackPage = null;
   }
   step = 0;
   registrationBackPages.length = 0;
   directThread = null;
+  if (destination !== "search") teamSearchBackPage = null;
   if (tab === "rooms" && destination !== "rooms") clearTeamSelection();
   try { telegram?.BackButton?.hide?.(); } catch { /* The in-app navigation stays available. */ }
   if (destination === "meetings" && (section || tab !== "meetings")) {

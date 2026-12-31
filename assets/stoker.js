@@ -1,5 +1,5 @@
 window.MINI_APP_API_BASE = "https://elza-hillier-jayde.ngrok-free.dev";
-window.MINI_APP_API_FALLBACK = "https://9b06c26b1fe108.app.lhr.life";
+window.MINI_APP_API_FALLBACK = "https://ad2fcd2b292141.app.lhr.life";
 window.MINI_APP_API_MANIFEST = "https://api.github.com/repos/dibil2705/kataem-kp-miniapp/contents/assets/connection.json?ref=main";
 ;
 const $ = (id) => document.getElementById(id);
@@ -663,10 +663,7 @@ function renderDashboard() {
   hero.append(activeLocation, title);
 
   const routes = el("div", "dashboard-routes");
-  routes.append(
-    dashboardRoute("Поиск команд", "people", () => openTab("rooms")),
-    dashboardRoute("Поиск райдеров", "like", () => openTab("search"))
-  );
+  routes.append(dashboardRoute("Поиск команд", "people", openTeamSearch));
   const invite = button("Пригласить друзей", "dashboard-invite", showInvite);
   invite.prepend(icon("share"));
   const scene = el("div", "dashboard-scene");
@@ -1222,6 +1219,11 @@ function selectNavigationTab(name) {
   if (!tabGesture) moveTabIndicator(currentTabIndex);
 }
 
+function openNavigationTab(name) {
+  if (name === "rooms") return openTeamSearch();
+  return openTab(name);
+}
+
 tabBar.addEventListener("pointerdown", event => {
   const button = event.target.closest("[data-tab]");
   if (!button || !event.isPrimary || event.button !== 0 || tabGesture) return;
@@ -1261,8 +1263,8 @@ function finishTabGesture(event) {
   const outside = event.clientY < gesture.bounds.top - 48 || event.clientY > gesture.bounds.bottom + 48;
   // Pointer capture can deliver a click to the starting button after a drag.
   suppressDragClick = true;
-  if (released && !outside && (!gesture.dragging || gesture.index !== currentTabIndex)) {
-    void openTab(tabButtons[gesture.index].dataset.tab);
+  if (released && !outside && (!gesture.dragging || gesture.index !== currentTabIndex || tab === "search")) {
+    void openNavigationTab(tabButtons[gesture.index].dataset.tab);
   } else {
     moveTabIndicator(currentTabIndex);
   }
@@ -1276,7 +1278,7 @@ window.addEventListener("blur", finishTabGesture);
 tabBar.addEventListener("contextmenu", event => event.preventDefault());
 tabBar.addEventListener("click", event => {
   const button = event.target.closest("[data-tab]");
-  if (button && (!suppressDragClick || event.detail === 0)) void openTab(button.dataset.tab);
+  if (button && (!suppressDragClick || event.detail === 0)) void openNavigationTab(button.dataset.tab);
   suppressDragClick = false;
 });
 
@@ -1333,7 +1335,7 @@ function backSwipeTarget() {
     return {surface: view, back: () => control.click(), previous: backButtonPages.get(control),
       current: () => current(control)};
   }
-  if (tab === "profile" || (tab === "rooms" && !teamRoomId)) {
+  if (tab === "profile") {
     const anchor = view.firstElementChild;
     return {surface: view, back: () => openTab("dashboard"), previous: dashboardBackPage,
       current: () => Boolean(anchor && current(anchor))};
@@ -1880,6 +1882,8 @@ let teamSection = "available";
 let closedTeamsExpanded = false;
 let teamFilters = {date: "", level: "", resort: ""};
 let teamList = null;
+let loadedTeamQuery = null;
+let loadedTeamResort = null;
 let teamRoomId = null;
 let teamRoom = null;
 let teamRevision = 0;
@@ -1956,32 +1960,51 @@ function openTeamList(section = teamSection) {
   void refreshTeams();
 }
 
+function openTeamSearch() {
+  if (tab === "rooms" && teamRoomId) clearTeamSelection();
+  teamSection = "available";
+  window.scrollTo(0, 0);
+  return openTab("rooms");
+}
+
+function teamSearchQuery() {
+  const filters = {...teamFilters, resort: teamSearchResort()};
+  return new URLSearchParams(Object.entries(filters).filter(([, value]) => value)).toString();
+}
+
 async function refreshTeams() {
   if (!$("team-content") || teamWriting) return;
   const revision = ++teamRevision;
   teamReading = true;
-  const filters = {...teamFilters, resort: teamSearchResort()};
-  const query = new URLSearchParams(Object.entries(filters).filter(([, value]) => value));
+  const query = teamSearchQuery();
+  const resort = home.profile.resort;
   const route = teamRoomId ? "teams/" + teamRoomId + teamInviteQuery() : "teams?" + query;
-  const previous = teamRoomId ? teamRoom : teamList;
+  const currentList = loadedTeamQuery === query && loadedTeamResort === resort;
+  const previous = teamRoomId ? teamRoom : currentList ? teamList : null;
   try {
     const data = await teamRequest(versionedRoute(route, previous?.version));
     if (revision !== teamRevision || tab !== "rooms") return;
+    if (!teamRoomId && (query !== teamSearchQuery() || resort !== home.profile.resort)) return;
     if (data.unchanged && !teamError) {
       if (hasTeamChat(teamRoom) && !teamInfoOpen) updateTeamChat($("team-content"), teamRoom);
-      return;
+      return true;
     }
     if (data.unchanged) {
       teamError = "";
       drawTeams();
-      return;
+      return true;
     }
     const changed = Boolean(teamError) || JSON.stringify(data) !== JSON.stringify(previous);
     teamError = "";
     if (teamRoomId) teamRoom = data;
-    else teamList = data;
+    else {
+      teamList = data;
+      loadedTeamQuery = query;
+      loadedTeamResort = resort;
+    }
     if (changed) drawTeams();
     else if (hasTeamChat(teamRoom) && !teamInfoOpen) updateTeamChat($("team-content"), teamRoom);
+    return true;
   } catch (error) {
     if (revision !== teamRevision || tab !== "rooms") return;
     if (teamRoomId && error.status === 404) {
@@ -1995,6 +2018,18 @@ async function refreshTeams() {
     }
   } finally {
     if (revision === teamRevision) teamReading = false;
+  }
+}
+
+async function openRiderSearch(event) {
+  const control = event.currentTarget;
+  control.disabled = true;
+  try {
+    if (!await refreshTeams() || !control.isConnected || teamList?.has_open_teams !== false) return;
+    teamSearchBackPage = captureBackPage();
+    await openTab("search");
+  } finally {
+    control.disabled = false;
   }
 }
 
@@ -2143,7 +2178,7 @@ function renderTeamList(area) {
       select.onchange = () => {
         field.classList.toggle("active", select.selectedIndex > 0);
         teamFilters[key] = select.value;
-        if (teamList && !teamList.available.length) drawTeams();
+        drawTeams();
         void refreshTeams();
       };
     }
@@ -2153,25 +2188,20 @@ function renderTeamList(area) {
     area.append(el("p", "sheet-caption", teamError), button("Повторить", "choice", refreshTeams));
     return;
   }
-  if (!teamList) {
+  if (!teamList || loadedTeamQuery !== teamSearchQuery() || loadedTeamResort !== home.profile.resort) {
     area.append(el("p", "sheet-caption", "Загружаем команды…"));
     return;
   }
   const rooms = teamList[teamSection];
   if (!rooms.length) {
-    const mine = teamSection === "mine";
-    const filtered = !mine && area.querySelector(".team-filter.active");
-    if (filtered) {
-      area.append(listEmpty("peak", "Нет подходящих команд", "Попробуй изменить условия поиска.",
-        "Сбросить фильтры", () => {
-          teamFilters = {date: "", level: "", resort: group?.all || ""};
-          drawTeams();
-          void refreshTeams();
-        }));
+    if (teamSection === "mine") {
+      area.append(listEmpty("peak", "У тебя пока нет команд", "Найди компанию на склоне или собери свою.",
+        "Найти команду", () => openTeamList("available")));
+    } else if (teamList.has_open_teams === false) {
+      area.append(listEmpty("peak", "Пока нет открытых команд", "Можно найти компанию среди райдеров.",
+        "Поиск райдеров", openRiderSearch));
     } else {
-      area.append(listEmpty("peak", mine ? "У тебя пока нет команд" : "Пока нет открытых команд",
-        mine ? "Найди компанию на склоне или собери свою." : "Создай команду, чтобы к тебе могли присоединиться.",
-        mine ? "Найти команду" : "Создать команду", mine ? () => openTeamList("available") : showTeamBuilder));
+      area.append(el("p", "sheet-caption", "Нет команд по этим фильтрам. Попробуй изменить условия поиска."));
     }
     return;
   }
@@ -2916,6 +2946,7 @@ let closedGroupsExpanded = false;
 let selectedHistory = null;
 let historyBackPage = null;
 let dashboardBackPage = null;
+let teamSearchBackPage = null;
 let preview;
 let loading = false;
 let pendingSearch = false;
@@ -3508,7 +3539,7 @@ function renderOwnProfile(person) {
   }
   view.append(header, info);
   actions.append(button(expired ? "Обновить даты" : person.paused ? "Возобновить поиск" : "Найти компанию",
-    "primary", () => expired ? editOwn() : person.paused ? act("resume") : openTab("search")));
+    "primary", () => expired ? editOwn() : person.paused ? act("resume") : openTeamSearch()));
   if (active) actions.append(pauseButton());
 }
 
@@ -3671,7 +3702,7 @@ function renderReactionHistory() {
   }
   if (!history.length) {
     return empty("История пока пуста", "Здесь появятся пропущенные анкеты, отправленные и взаимные отклики.",
-      "Найти компанию", () => openTab("search"));
+      "Найти компанию", openTeamSearch);
   }
   for (const person of history) {
     const row = el("div", "meeting-row history-row has-remove");
@@ -3770,7 +3801,7 @@ function renderMeetings() {
   if (requests.length) renderChatRequests(requests);
   if (!home.matches.length && !requests.length) {
     return view.append(listEmpty("chat", "Пока нет личных чатов", "После взаимной симпатии здесь появится переписка.",
-      "Найти компанию", () => openTab("search")));
+      "Найти компанию", openTeamSearch));
   }
   if (requests.length && home.matches.length) view.append(el("h2", "list-label", "Переписки"));
   for (const person of home.matches) {
@@ -3897,12 +3928,17 @@ function renderHome({scroll = false} = {}) {
   draggingCard = false;
   actions.classList.toggle("search-actions", tab === "search");
   const roomsFromMessages = tab === "rooms" && teamOrigin === "messages";
-  const activeTab = roomsFromMessages ? "meetings" : ["rooms", "profile"].includes(tab) ? "dashboard" : tab;
+  const activeTab = roomsFromMessages ? "meetings" : {profile: "dashboard", search: "rooms"}[tab] || tab;
   selectNavigationTab(activeTab);
   updateMessageBadge();
   if (tab === "dashboard") renderDashboard();
   else if (tab === "profile") renderOwnProfile(home.profile);
-  else if (!directThread && !(tab === "rooms" && teamRoomId)) view.append(el("h1", "meetings-title", {search: "Поиск", meetings: "Сообщения",
+  else if (tab === "search") {
+    const header = el("div", "team-heading rider-search-heading");
+    const back = button("К поиску команд", "round-button", openTeamSearch, "chevronBack");
+    header.append(swipeBackButton(back, teamSearchBackPage), el("h1", "meetings-title", "Поиск райдеров"));
+    view.append(header);
+  } else if (!directThread && !(tab === "rooms" && teamRoomId)) view.append(el("h1", "meetings-title", {meetings: "Сообщения",
     rooms: roomsFromMessages ? "Сообщения" : "Поиск команд"}[tab]));
   if (tab === "rooms") renderRooms();
   if (tab === "meetings") renderMeetings();
@@ -3970,14 +4006,15 @@ async function openTab(destination, data, section) {
     updateHome(data);
   }
   if (!home?.registered) return swapScreen("welcome");
-  if (tab === "dashboard" && !$("home").hidden && ["profile", "rooms"].includes(destination)) {
+  if (tab === "dashboard" && !$("home").hidden && destination === "profile") {
     dashboardBackPage = captureBackPage();
-  } else if (!["profile", "rooms"].includes(destination)) {
+  } else if (destination !== "profile") {
     dashboardBackPage = null;
   }
   step = 0;
   registrationBackPages.length = 0;
   directThread = null;
+  if (destination !== "search") teamSearchBackPage = null;
   if (tab === "rooms" && destination !== "rooms") clearTeamSelection();
   try { telegram?.BackButton?.hide?.(); } catch { /* The in-app navigation stays available. */ }
   if (destination === "meetings" && (section || tab !== "meetings")) {
