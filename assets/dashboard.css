@@ -4,9 +4,9 @@
   container-type: inline-size;
   margin-inline: calc(-1 * var(--gutter));
   padding: 8px var(--gutter) 0;
-  /* Leave room for both search buttons, the invitation and the dock. */
+  /* Reserve the action stack and a gap above the floating navigation. */
   height: clamp(280px, 58vh, 640px);
-  height: clamp(min(82vw, 350px), 100dvh - var(--header-height) - var(--nav-height) - 208px, min(143vw, 640px));
+  height: clamp(min(82vw, 350px), 100dvh - var(--header-height) - var(--nav-height) - 160px, 660px);
   background:
     linear-gradient(#000, #020910ab 15%, #07172724 36%, transparent 52%, #01070f40 62%, #000c 80%, #000 99%),
     url("hero.webp") 50% 66% / cover;
@@ -92,60 +92,49 @@
   display: grid;
   gap: 10px;
 }
-.dashboard-route {
-  display: flex;
-  align-items: center;
-  gap: clamp(12px, 3.8vw, 18px);
-  min-height: 60px;
-  padding: 10px clamp(18px, 5.6vw, 26px);
-  border: 1px solid #414145;
-  border-radius: 32px;
-  background: transparent;
-  color: #ebebee;
-  text-align: left;
-}
-#home .dashboard-route svg:last-child {
-  margin-left: auto;
-  width: 21px;
-  height: 21px;
-  transform: rotate(45deg);
-}
-.dashboard-route strong {
-  font: 550 clamp(14px, 4vw, 17px)/1.25 Unbounded, sans-serif;
-  letter-spacing: -.025em;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .dashboard-route svg:last-child { transition: transform .16s ease; }
-  #home .dashboard-route:active svg:last-child { transform: translateX(4px) rotate(45deg); }
-}
-.dashboard-bar button:active { border-color: var(--accent); }
-.dashboard-route:active { border-color: #96969b; }
-.dashboard-location:active, .dashboard-invite:active { opacity: .7; }
-.dashboard-invite {
-  border: 0;
-  background: transparent;
-  color: #d3d5da;
+.dashboard-routes button {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 9px;
-  width: 100%;
-  margin-top: 12px;
-  min-height: 54px;
-  border-radius: 26px;
-  font-size: 15px;
-  font-weight: 600;
+  gap: 10px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 20px;
 }
-#home .dashboard-invite svg { width: 19px; height: 19px; }
-
+.dashboard-route {
+  min-height: 64px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font: 660 clamp(16px, 4.5vw, 19px)/1.25 Unbounded, sans-serif;
+  letter-spacing: -.025em;
+}
+#home .dashboard-route svg { stroke-width: 2; }
+.dashboard-invite, .directory-invite {
+  background: transparent;
+  color: var(--accent-text);
+}
+.dashboard-invite {
+  min-height: 54px;
+  font-size: 16px;
+  font-weight: 650;
+}
+#home .dashboard-invite svg { width: 20px; height: 20px; }
+.dashboard-bar button:active { border-color: var(--accent); }
+.dashboard-location:active { opacity: .7; }
+.dashboard-routes button:active { filter: brightness(.88); }
+@media (prefers-reduced-motion: no-preference) {
+  .dashboard-routes button { transition: transform .15s ease, filter .15s ease; }
+  .dashboard-routes button:active { transform: scale(.98); }
+}
 @media (max-height: 680px) {
   .dashboard-scene {
-    height: clamp(min(78vw, 320px), 100dvh - var(--header-height) - var(--nav-height) - 164px, 460px);
+    height: clamp(224px, 100dvh - var(--header-height) - var(--nav-height) - 132px, 460px);
   }
   .dashboard-hero { padding-block: 0 14px; }
   .dashboard-routes { gap: 8px; }
-  .dashboard-route { min-height: 48px; }
-  .dashboard-invite { margin-top: 6px; min-height: 46px; }
+  .dashboard-routes button { border-radius: 17px; }
+  .dashboard-route { min-height: 54px; }
+  .dashboard-invite { min-height: 46px; }
 }
 
 #sheet[open]:has(.notification-list, .friend-directory, .team-builder) {
@@ -176,7 +165,7 @@
   font-size: clamp(12px, 3.5vw, 14px);
   font-weight: 600;
 }
-.notice-filter[aria-pressed=true] { color: #111; background: #fff; }
+.notice-filter[aria-pressed=true] { color: var(--accent-ink); background: var(--accent); }
 .notice-feed { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .notice-filters + .notice-feed { height: min(52dvh, var(--feed-height)); }
 .notice-row {
@@ -204,7 +193,7 @@
   font-weight: 600;
   background: #29292e;
 }
-.notice-glyph.people { background: #1b2b40; color: #90bffd; }
+.notice-glyph.people { background: var(--accent-panel); color: var(--accent-text); }
 .notice-glyph.date { background: #392c1b; color: #ffc673; }
 .notice-mark .avatar + .notice-glyph {
   position: absolute;
@@ -243,7 +232,7 @@
   font-size: 14px;
   line-height: 1.35;
 }
-.notice-copy .notice-event { color: #99c3f6; font-size: 13px; }
+.notice-copy .notice-event { color: var(--accent-text); font-size: 13px; }
 .notice-copy .notice-event + span { -webkit-line-clamp: 1; }
 .notice-tail { display: grid; flex: none; justify-items: end; gap: 6px; font-size: 12px; color: #a4a4ab; }
 #home .notice-tail svg { color: #86868e; width: 17px; height: 17px; }
@@ -333,15 +322,15 @@
   width: 21px;
   height: 21px;
   border-radius: 50%;
-  background: #9bd6ff;
+  background: var(--accent);
   fill: none;
   padding: 3px;
-  stroke: #081623;
+  stroke: var(--accent-ink);
   stroke-width: 3;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.resort-tile[aria-pressed=true] { border-color: #9bd6ff; box-shadow: inset 0 0 0 1px #9bd6ff; }
+.resort-tile[aria-pressed=true] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 .resort-tile[aria-pressed=true] svg { display: block; }
 #resort-zones { margin: 20px 0 0; }
 #resort-zones legend { font-size: 16px; margin-bottom: 11px; }
@@ -357,7 +346,7 @@
   font-weight: 550;
   line-height: 1.25;
 }
-.resort-chip[aria-pressed=true] { border-color: #91d3ff; color: #a7dbff; }
+.resort-chip[aria-pressed=true] { border-color: var(--accent); color: var(--accent-text); }
 .resort-save { flex: none; margin-top: 18px; }
 @media (max-height: 670px) {
   #resort-picker[open] { height: min(660px, 94svh); max-height: 94dvh; padding-top: 12px; }
@@ -435,7 +424,7 @@
   border-radius: 50%;
 }
 #home .directory-action svg, #home .directory-invite svg { width: 18px; height: 18px; }
-.directory-action.directory-confirm { color: #101012; background: #fff; }
+.directory-action.directory-confirm { color: var(--accent-ink); background: var(--accent); }
 .directory-action:disabled, .directory-action:active { opacity: .5; }
 .directory-invite { margin-top: 12px; gap: 8px; font-size: 15px; }
 .friend-result { margin: 8px 0 0; color: #a4e7ca; font-size: 13px; text-align: center; }

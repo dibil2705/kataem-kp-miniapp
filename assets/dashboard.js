@@ -26,12 +26,14 @@ function renderDashboard() {
   hero.append(activeLocation, title);
 
   const routes = el("div", "dashboard-routes");
-  routes.append(dashboardRoute("Поиск команд", "people", openTeamSearch));
+  const search = button("Поиск команд", "dashboard-route", openTeamSearch);
+  search.prepend(icon("people"));
   const invite = button("Пригласить друзей", "dashboard-invite", showInvite);
   invite.prepend(icon("share"));
+  routes.append(search, invite);
   const scene = el("div", "dashboard-scene");
   scene.append(bar, hero);
-  view.append(scene, routes, invite);
+  view.append(scene, routes);
   updateDashboardNotificationBadge();
 }
 
@@ -41,12 +43,6 @@ function updateDashboardNotificationBadge() {
     || home.team_invites?.length
     || home.matches.some(person => person.unread) || home.group_dialogs?.some(room => room.unread)
     || home.profile.until < home.today);
-}
-
-function dashboardRoute(title, symbol, onClick) {
-  const control = button("", "dashboard-route dashboard-route-" + symbol, onClick);
-  control.append(icon(symbol), el("strong", "", title), icon("arrow"));
-  return control;
 }
 
 const resortPicker = $("resort-picker");

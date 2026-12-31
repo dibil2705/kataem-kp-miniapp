@@ -1,5 +1,5 @@
 window.MINI_APP_API_BASE = "https://elza-hillier-jayde.ngrok-free.dev";
-window.MINI_APP_API_FALLBACK = "https://ad2fcd2b292141.app.lhr.life";
+window.MINI_APP_API_FALLBACK = "https://874deef7127e1f.app.lhr.life";
 window.MINI_APP_API_MANIFEST = "https://api.github.com/repos/dibil2705/kataem-kp-miniapp/contents/assets/connection.json?ref=main";
 ;
 const $ = (id) => document.getElementById(id);
@@ -663,12 +663,14 @@ function renderDashboard() {
   hero.append(activeLocation, title);
 
   const routes = el("div", "dashboard-routes");
-  routes.append(dashboardRoute("Поиск команд", "people", openTeamSearch));
+  const search = button("Поиск команд", "dashboard-route", openTeamSearch);
+  search.prepend(icon("people"));
   const invite = button("Пригласить друзей", "dashboard-invite", showInvite);
   invite.prepend(icon("share"));
+  routes.append(search, invite);
   const scene = el("div", "dashboard-scene");
   scene.append(bar, hero);
-  view.append(scene, routes, invite);
+  view.append(scene, routes);
   updateDashboardNotificationBadge();
 }
 
@@ -678,12 +680,6 @@ function updateDashboardNotificationBadge() {
     || home.team_invites?.length
     || home.matches.some(person => person.unread) || home.group_dialogs?.some(room => room.unread)
     || home.profile.until < home.today);
-}
-
-function dashboardRoute(title, symbol, onClick) {
-  const control = button("", "dashboard-route dashboard-route-" + symbol, onClick);
-  control.append(icon(symbol), el("strong", "", title), icon("arrow"));
-  return control;
 }
 
 const resortPicker = $("resort-picker");
