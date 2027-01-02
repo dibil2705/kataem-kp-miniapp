@@ -1061,7 +1061,6 @@ async function refreshHome(force = false, quiet = false, {allowSheet = false} = 
 async function openTab(destination, data, section) {
   const sameTab = tab === destination && !$("home").hidden;
   dismissTeamHint();
-  if (destination === "rooms" && !sameTab && !teamRoomId) teamHintUntil = Date.now() + 6500;
   if (previewMode) updateHome(preview.state(settings.today));
   else if (data) {
     stopRefresh();

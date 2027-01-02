@@ -1890,6 +1890,7 @@ let teamInviteToken = null;
 let teamBackPage = null;
 let teamInfoBackPage = null;
 const teamMemberPlural = new Intl.PluralRules("ru");
+let teamHintShown = false;
 let teamHintUntil = 0;
 let teamHintTimer;
 
@@ -1902,10 +1903,13 @@ function dismissTeamHint() {
 document.addEventListener("pointerdown", event => {
   if (!event.target.closest(".team-create-hint")) dismissTeamHint();
 }, {passive: true});
-window.addEventListener("scroll", dismissTeamHint, {passive: true});
-
 function renderTeamHint(heading) {
-  if (teamHintUntil <= Date.now() || teamSection !== "available") return;
+  if (teamSection !== "available") return;
+  if (!teamHintShown) {
+    teamHintShown = true;
+    teamHintUntil = Date.now() + 6500;
+  }
+  if (teamHintUntil <= Date.now()) return;
   const hint = button("Нажми на +, чтобы создать свою команду.", "team-create-hint", dismissTeamHint);
   hint.setAttribute("aria-label", hint.textContent + " Скрыть подсказку");
   let start;
@@ -4025,7 +4029,6 @@ async function refreshHome(force = false, quiet = false, {allowSheet = false} = 
 async function openTab(destination, data, section) {
   const sameTab = tab === destination && !$("home").hidden;
   dismissTeamHint();
-  if (destination === "rooms" && !sameTab && !teamRoomId) teamHintUntil = Date.now() + 6500;
   if (previewMode) updateHome(preview.state(settings.today));
   else if (data) {
     stopRefresh();
