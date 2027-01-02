@@ -9,7 +9,7 @@
   height: clamp(min(82vw, 350px), 100dvh - var(--header-height) - var(--nav-height) - 160px, 660px);
   background:
     linear-gradient(#000, #101114b0 13%, #10111420 30%, transparent 48%, #0b0c1038 61%, #000c 79%, #000 99%),
-    url("dashboard-hero.webp?v=2") 50% 28% / cover;
+    url("dashboard-hero.webp?v=3") 50% 64% / cover;
 }
 @media (min-width: 500px) {
   .dashboard-scene { border-radius: 0 0 26px 26px; }
@@ -131,7 +131,7 @@
 @media (max-height: 680px) {
   .dashboard-scene {
     height: clamp(224px, 100dvh - var(--header-height) - var(--nav-height) - 132px, 460px);
-    background-position: center, 50% 20%;
+    background-position: center, 50% 62%;
   }
   .dashboard-hero { padding-block: 0 14px; }
   .dashboard-routes { gap: 8px; }
