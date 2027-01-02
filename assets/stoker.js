@@ -516,6 +516,7 @@ async function loadPhotoDetail() {
   session.detailRequested = true;
   const person = session.person;
   const query = new URLSearchParams({size: "detail", version: person.media_version || ""});
+  if (person.invite_token) query.set("invite", person.invite_token);
   try {
     const blob = await withDeadline(session.controller.signal, 30000, async signal => {
       const url = apiUrl("media/" + person.public_id + "?" + query);
@@ -551,11 +552,7 @@ function showPhoto(person, displayedUrl) {
   photoFull.style.transform = "";
   photoViewer.showModal();
   telegram?.BackButton?.show();
-  const session = photoSession;
-  // The card may still be showing its small preview.
-  loadAsset(person).then(url => {
-    if (photoSession === session && url && !session.detailUrl) photoFull.src = url;
-  }).catch(() => {});
+  void loadPhotoDetail();
 }
 
 photoFull.addEventListener("load", drawPhoto);
@@ -3164,7 +3161,7 @@ function nativeVideo(person) {
   return person.video_ticket && !needsNgrokHeader(apiUrl("video/" + person.video_ticket));
 }
 
-const OWN_PHOTO_CACHE = "kataem-own-photo-v1";
+const OWN_PHOTO_CACHE = "kataem-own-photo-v2";
 
 function isOwnPhoto(person) {
   return person.media === "photo" && person.public_id === home?.profile?.public_id
@@ -3281,7 +3278,8 @@ function warmPhotos() {
   loadAsset(next, "thumb").catch(() => {});
 }
 
-function portrait(person, small = false, previewOnly = false) {
+function portrait(person, small = false, previewOnly = false,
+                  size = small ? "avatar" : previewOnly ? "thumb" : "full") {
   const frame = small ? el("span", "avatar") : el("div", "portrait");
   if (small) frame.textContent = person.name[0];
   if (!person.media) {
@@ -3379,8 +3377,8 @@ function portrait(person, small = false, previewOnly = false) {
   }
   const load = async () => {
     try {
-      if (initial && (small || previewOnly)) return;
-      display(await loadAsset(person, small ? "avatar" : previewOnly ? "thumb" : "full"));
+      if (initial && size !== "full") return;
+      display(await loadAsset(person, size));
     } catch {
       if (video && person.video_ticket) asset.onerror();
       else if (!asset.isConnected) fallback();
@@ -3512,7 +3510,7 @@ function renderOwnProfile(person) {
   });
   avatar.setAttribute("aria-label", person.media === "photo" ? "Открыть фото" :
     person.media ? "Открыть видео" : "Добавить фото или видео");
-  avatar.append(portrait(person, true));
+  avatar.append(portrait(person, true, false, person.media === "photo" ? "full" : "avatar"));
   if (person.media !== "photo") avatar.append(icon(person.media ? "play" : "plus"));
   const status = el("p", "own-status", expired ? "Период катания закончился" :
     person.paused ? "Анкета на паузе" : "В поиске");

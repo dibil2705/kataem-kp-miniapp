@@ -229,7 +229,7 @@ function nativeVideo(person) {
   return person.video_ticket && !needsNgrokHeader(apiUrl("video/" + person.video_ticket));
 }
 
-const OWN_PHOTO_CACHE = "kataem-own-photo-v1";
+const OWN_PHOTO_CACHE = "kataem-own-photo-v2";
 
 function isOwnPhoto(person) {
   return person.media === "photo" && person.public_id === home?.profile?.public_id
@@ -346,7 +346,8 @@ function warmPhotos() {
   loadAsset(next, "thumb").catch(() => {});
 }
 
-function portrait(person, small = false, previewOnly = false) {
+function portrait(person, small = false, previewOnly = false,
+                  size = small ? "avatar" : previewOnly ? "thumb" : "full") {
   const frame = small ? el("span", "avatar") : el("div", "portrait");
   if (small) frame.textContent = person.name[0];
   if (!person.media) {
@@ -444,8 +445,8 @@ function portrait(person, small = false, previewOnly = false) {
   }
   const load = async () => {
     try {
-      if (initial && (small || previewOnly)) return;
-      display(await loadAsset(person, small ? "avatar" : previewOnly ? "thumb" : "full"));
+      if (initial && size !== "full") return;
+      display(await loadAsset(person, size));
     } catch {
       if (video && person.video_ticket) asset.onerror();
       else if (!asset.isConnected) fallback();
@@ -577,7 +578,7 @@ function renderOwnProfile(person) {
   });
   avatar.setAttribute("aria-label", person.media === "photo" ? "Открыть фото" :
     person.media ? "Открыть видео" : "Добавить фото или видео");
-  avatar.append(portrait(person, true));
+  avatar.append(portrait(person, true, false, person.media === "photo" ? "full" : "avatar"));
   if (person.media !== "photo") avatar.append(icon(person.media ? "play" : "plus"));
   const status = el("p", "own-status", expired ? "Период катания закончился" :
     person.paused ? "Анкета на паузе" : "В поиске");

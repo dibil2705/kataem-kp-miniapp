@@ -60,6 +60,7 @@ async function loadPhotoDetail() {
   session.detailRequested = true;
   const person = session.person;
   const query = new URLSearchParams({size: "detail", version: person.media_version || ""});
+  if (person.invite_token) query.set("invite", person.invite_token);
   try {
     const blob = await withDeadline(session.controller.signal, 30000, async signal => {
       const url = apiUrl("media/" + person.public_id + "?" + query);
@@ -95,11 +96,7 @@ function showPhoto(person, displayedUrl) {
   photoFull.style.transform = "";
   photoViewer.showModal();
   telegram?.BackButton?.show();
-  const session = photoSession;
-  // The card may still be showing its small preview.
-  loadAsset(person).then(url => {
-    if (photoSession === session && url && !session.detailUrl) photoFull.src = url;
-  }).catch(() => {});
+  void loadPhotoDetail();
 }
 
 photoFull.addEventListener("load", drawPhoto);
