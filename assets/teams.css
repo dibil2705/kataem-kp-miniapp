@@ -1,4 +1,5 @@
 .team-heading {
+  position: relative;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -18,6 +19,44 @@
 #home .team-destination svg { width: 15px; height: 15px; }
 .team-create.round-button { width: 43px; height: 43px; background: var(--accent); color: var(--accent-ink); }
 #home .team-create svg { width: 23px; height: 23px; stroke-width: 2; }
+.team-create-hint {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% - 4px);
+  right: 0;
+  width: min(292px, 100%);
+  padding: 14px 18px;
+  border: 1px solid #ffffff24;
+  border-radius: 17px;
+  background: #29292ef5;
+  box-shadow: 0 8px 26px #0008;
+  color: #f3f3f5;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.45;
+  text-align: left;
+  touch-action: pan-y;
+}
+.team-create-hint::before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  right: 16px;
+  width: 9px;
+  height: 9px;
+  border-top: 1px solid #ffffff24;
+  border-left: 1px solid #ffffff24;
+  background: #29292e;
+  transform: rotate(45deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .team-create-hint { animation: team-hint-in .18s ease-out; }
+  @keyframes team-hint-in {
+    from { opacity: 0; transform: translateY(-5px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+}
 .team-room-actions { display: grid; gap: 9px; }
 .team-filters {
   display: grid;

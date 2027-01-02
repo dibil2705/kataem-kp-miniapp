@@ -19,6 +19,37 @@ let teamInviteToken = null;
 let teamBackPage = null;
 let teamInfoBackPage = null;
 const teamMemberPlural = new Intl.PluralRules("ru");
+let teamHintUntil = 0;
+let teamHintTimer;
+
+function dismissTeamHint() {
+  teamHintUntil = 0;
+  clearTimeout(teamHintTimer);
+  view.querySelector(".team-create-hint")?.remove();
+}
+
+document.addEventListener("pointerdown", event => {
+  if (!event.target.closest(".team-create-hint")) dismissTeamHint();
+}, {passive: true});
+window.addEventListener("scroll", dismissTeamHint, {passive: true});
+
+function renderTeamHint(heading) {
+  if (teamHintUntil <= Date.now() || teamSection !== "available") return;
+  const hint = button("Нажми на +, чтобы создать свою команду.", "team-create-hint", dismissTeamHint);
+  hint.setAttribute("aria-label", hint.textContent + " Скрыть подсказку");
+  let start;
+  hint.addEventListener("pointerdown", event => {
+    start = {x: event.clientX, y: event.clientY};
+    hint.setPointerCapture(event.pointerId);
+    event.stopPropagation();
+  });
+  hint.addEventListener("pointermove", event => {
+    if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 12) dismissTeamHint();
+  });
+  heading.append(hint);
+  clearTimeout(teamHintTimer);
+  teamHintTimer = setTimeout(dismissTeamHint, teamHintUntil - Date.now());
+}
 
 function teamRequest(route, params = {}) {
   return withDeadline(null, 8000, signal => requestAPI(route, {...params, signal}));
@@ -264,6 +295,7 @@ function renderTeamList(area) {
   heading.append(headingText,
     button("Создать команду", "round-button team-create", showTeamBuilder, "plus"));
   area.append(heading);
+  renderTeamHint(heading);
   const tabs = el("div", "filters team-tabs notice-filters");
   for (const [section, label] of [["available", "Поиск"], ["mine", "Мои команды"]]) {
     const control = button(label, "notice-filter", () => openTeamList(section));
