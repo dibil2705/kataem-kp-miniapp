@@ -8,8 +8,8 @@
   height: clamp(280px, 58vh, 640px);
   height: clamp(min(82vw, 350px), 100dvh - var(--header-height) - var(--nav-height) - 160px, 660px);
   background:
-    linear-gradient(#000, #120c07a8 13%, #130b061a 30%, transparent 48%, #10090638 61%, #000c 79%, #000 99%),
-    url("dashboard-hero.webp") 50% 28% / cover;
+    linear-gradient(#000, #101114b0 13%, #10111420 30%, transparent 48%, #0b0c1038 61%, #000c 79%, #000 99%),
+    url("dashboard-hero.webp?v=2") 50% 28% / cover;
 }
 @media (min-width: 500px) {
   .dashboard-scene { border-radius: 0 0 26px 26px; }
@@ -29,7 +29,7 @@
   padding: 0;
   border: 1px solid #ffffff36;
   border-radius: 50%;
-  background: #19130fb3;
+  background: #17191cb3;
   color: #fff;
 }
 .dashboard-avatar .avatar { width: 100%; height: 100%; border: 0; }
@@ -98,11 +98,11 @@
   justify-content: center;
   gap: 10px;
   padding: 10px 16px;
-  border: 0;
   border-radius: 20px;
 }
 .dashboard-route {
   min-height: 64px;
+  border: 0;
   background: var(--accent);
   color: var(--accent-ink);
   font: 660 clamp(16px, 4.5vw, 19px)/1.25 Unbounded, sans-serif;
@@ -111,10 +111,12 @@
 #home .dashboard-route svg { stroke-width: 2; }
 .dashboard-invite, .directory-invite {
   background: transparent;
-  color: var(--accent-text);
 }
+.directory-invite { color: var(--accent-text); }
 .dashboard-invite {
   min-height: 54px;
+  border: 0;
+  color: #bdbdc2;
   font-size: 16px;
   font-weight: 650;
 }
