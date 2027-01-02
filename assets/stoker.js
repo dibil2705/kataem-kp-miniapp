@@ -1,5 +1,5 @@
 window.MINI_APP_API_BASE = "https://elza-hillier-jayde.ngrok-free.dev";
-window.MINI_APP_API_FALLBACK = "https://874deef7127e1f.app.lhr.life";
+window.MINI_APP_API_FALLBACK = "https://426947f6ff954c.app.lhr.life";
 window.MINI_APP_API_MANIFEST = "https://api.github.com/repos/dibil2705/kataem-kp-miniapp/contents/assets/connection.json?ref=main";
 ;
 const $ = (id) => document.getElementById(id);
@@ -8,7 +8,7 @@ const telegram = window.Telegram?.WebApp;
 const initData = telegram?.initData || "";
 const teamStartToken = /^jointeam_([0-9a-f]{32})$/.exec(new URLSearchParams(initData).get("start_param") || "")?.[1];
 const isTelegram = Boolean(initData);
-const MINI_APP_LINK = "https://t.me/kataem_kp_bot/app?startapp=test&mode=fullscreen";
+const MINI_APP_LINK = "https://t.me/TheStokerBot/app?startapp=test&mode=fullscreen";
 const primaryApiBase = window.MINI_APP_API_BASE || "";
 let fallbackApiBase = window.MINI_APP_API_FALLBACK || "";
 let activeApiBase = primaryApiBase;
