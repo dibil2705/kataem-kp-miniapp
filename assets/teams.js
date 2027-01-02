@@ -20,11 +20,9 @@ let teamBackPage = null;
 let teamInfoBackPage = null;
 const teamMemberPlural = new Intl.PluralRules("ru");
 let teamHintShown = false;
-let teamHintUntil = 0;
 let teamHintTimer;
 
 function dismissTeamHint() {
-  teamHintUntil = 0;
   clearTimeout(teamHintTimer);
   view.querySelector(".team-create-hint")?.remove();
 }
@@ -32,13 +30,10 @@ function dismissTeamHint() {
 document.addEventListener("pointerdown", event => {
   if (!event.target.closest(".team-create-hint")) dismissTeamHint();
 }, {passive: true});
+
 function renderTeamHint(heading) {
-  if (teamSection !== "available") return;
-  if (!teamHintShown) {
-    teamHintShown = true;
-    teamHintUntil = Date.now() + 6500;
-  }
-  if (teamHintUntil <= Date.now()) return;
+  if (teamHintShown || teamSection !== "available") return;
+  teamHintShown = true;
   const hint = button("Нажми на +, чтобы создать свою команду.", "team-create-hint", dismissTeamHint);
   hint.setAttribute("aria-label", hint.textContent + " Скрыть подсказку");
   let start;
@@ -51,8 +46,7 @@ function renderTeamHint(heading) {
     if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 12) dismissTeamHint();
   });
   heading.append(hint);
-  clearTimeout(teamHintTimer);
-  teamHintTimer = setTimeout(dismissTeamHint, teamHintUntil - Date.now());
+  teamHintTimer = setTimeout(dismissTeamHint, 6500);
 }
 
 function teamRequest(route, params = {}) {
@@ -86,6 +80,7 @@ function clearTeamSelection() {
 }
 
 function openTeam(id, origin = "rooms", data, inviteToken = null) {
+  dismissTeamHint();
   if (teamRoomId !== id) {
     clearTeamSelection();
     if ((tab === "rooms" && origin === "rooms")
@@ -105,6 +100,7 @@ function openTeam(id, origin = "rooms", data, inviteToken = null) {
 }
 
 function openTeamList(section = teamSection) {
+  dismissTeamHint();
   const origin = teamOrigin;
   if (section !== teamSection) closedTeamsExpanded = false;
   teamSection = section;
@@ -282,24 +278,39 @@ function drawTeams() {
     updateTeamInfo(info, teamRoom);
     return;
   }
-  area.replaceChildren();
+  if (teamRoomId) {
+    area.replaceChildren();
+    syncChatViewport();
+    return renderTeamDetail(area);
+  }
+
+  // Keep the heading attached while the list loads so the tip animates only once.
+  let list = area.querySelector(":scope > .team-list-content");
+  if (!list) {
+    list = el("div", "team-list-content");
+    area.replaceChildren(renderTeamHeading(), list);
+  }
   syncChatViewport();
-  if (teamRoomId) return renderTeamDetail(area);
-  renderTeamList(area);
+  const group = resortGroup(home.profile.resort);
+  area.querySelector(".team-destination-name").textContent = group?.name || options.resort[home.profile.resort];
+  renderTeamHint(area.firstElementChild);
+  list.replaceChildren();
+  renderTeamList(list, group);
 }
 
-function renderTeamList(area) {
+function renderTeamHeading() {
   const heading = el("div", "team-heading");
   const headingText = el("div", "");
-  const group = resortGroup(home.profile.resort);
   headingText.append(el("h1", "meetings-title", "Поиск команд"));
-  const resort = el("p", "team-destination", group?.name || options.resort[home.profile.resort]);
-  resort.prepend(icon("pin"));
+  const resort = el("p", "team-destination");
+  resort.append(icon("pin"), el("span", "team-destination-name"));
   headingText.append(resort);
   heading.append(headingText,
     button("Создать команду", "round-button team-create", showTeamBuilder, "plus"));
-  area.append(heading);
-  renderTeamHint(heading);
+  return heading;
+}
+
+function renderTeamList(area, group) {
   const tabs = el("div", "filters team-tabs notice-filters");
   for (const [section, label] of [["available", "Поиск"], ["mine", "Мои команды"]]) {
     const control = button(label, "notice-filter", () => openTeamList(section));
