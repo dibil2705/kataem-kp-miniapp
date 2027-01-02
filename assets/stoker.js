@@ -3243,6 +3243,7 @@ function nativeVideo(person) {
 }
 
 const OWN_PHOTO_CACHE = "kataem-own-photo-v2";
+const OWN_PHOTO_REVISION = 3;
 
 function isOwnPhoto(person) {
   return person.media === "photo" && person.public_id === home?.profile?.public_id
@@ -3253,7 +3254,8 @@ function cachedOwnPhoto(person) {
   if (!isOwnPhoto(person)) return null;
   try {
     const stored = JSON.parse(localStorage.getItem(OWN_PHOTO_CACHE));
-    if (stored?.key === mediaKey(person) && /^data:image\/jpeg;base64,/.test(stored.url)) return stored.url;
+    if (stored?.revision === OWN_PHOTO_REVISION && stored.key === mediaKey(person)
+        && /^data:image\/jpeg;base64,/.test(stored.url)) return stored.url;
   } catch { /* Storage is optional in Telegram WebViews. */ }
   return null;
 }
@@ -3263,7 +3265,11 @@ function rememberOwnPhoto(person, blob) {
   const reader = new FileReader();
   reader.onload = () => {
     if (!isOwnPhoto(person)) return;
-    try { localStorage.setItem(OWN_PHOTO_CACHE, JSON.stringify({key: mediaKey(person), url: reader.result})); }
+    try {
+      localStorage.setItem(OWN_PHOTO_CACHE, JSON.stringify({
+        revision: OWN_PHOTO_REVISION, key: mediaKey(person), url: reader.result
+      }));
+    }
     catch { /* Private browsing or quota. */ }
   };
   reader.readAsDataURL(blob);
@@ -3369,6 +3375,7 @@ function portrait(person, small = false, previewOnly = false,
     return frame;
   }
   const video = person.media === "video" && !small && !previewOnly;
+  const fullPhoto = person.media === "photo" && size === "full";
   const asset = el(video ? "video" : "img", "");
   if (video) {
     asset.controls = true;
@@ -3445,24 +3452,34 @@ function portrait(person, small = false, previewOnly = false,
   };
   const display = url => {
     if (!url || !frame.isConnected) return;
+    frame.classList.remove("scenery");
+    asset.toggleAttribute("data-full-photo", fullPhoto);
     asset.src = url;
     if (small) frame.replaceChildren(asset);
     else frame.prepend(asset);
   };
-  const initial = !video && (jpegPreview(small ? (person.avatar || person.preview) : person.preview)
+  const ready = fullPhoto && (mediaCache.get(mediaKey(person))?.url || cachedOwnPhoto(person));
+  const initial = ready || !video && (jpegPreview(small ? (person.avatar || person.preview) : person.preview)
     || mediaCache.get(mediaKey(person, small ? "avatar" : "thumb"))?.url);
   if (initial) {
+    asset.toggleAttribute("data-full-photo", Boolean(ready));
     asset.src = initial;
     if (small) frame.replaceChildren(asset);
     else frame.prepend(asset);
   }
   const load = async () => {
+    frame.querySelector(".photo-retry")?.remove();
     try {
       if (initial && size !== "full") return;
       display(await loadAsset(person, size));
     } catch {
-      if (video && person.video_ticket) asset.onerror();
-      else if (!asset.isConnected) fallback();
+      if (!frame.isConnected) return;
+      if (video && person.video_ticket) {
+        asset.onerror();
+      } else {
+        if (!asset.isConnected) fallback();
+        if (fullPhoto && !small) frame.append(button("Загрузить фото", "choice photo-retry", load));
+      }
     }
   };
   if (small && portraitObserver) {
@@ -3601,6 +3618,18 @@ function renderOwnProfile(person) {
   const edit = button("Редактировать профиль", "own-edit", editOwn);
   edit.prepend(icon("edit"));
   header.append(edit);
+  if (person.media === "photo") {
+    const hint = el("p", "profile-status own-photo-hint", "Фото низкого разрешения.");
+    hint.hidden = true;
+    hint.append(" ", button("Загрузить оригинал", "text-button", () => editOwn({step: 3})));
+    avatar.addEventListener("load", event => {
+      const photo = event.target;
+      if (photo.hasAttribute("data-full-photo")) {
+        hint.hidden = Math.max(photo.naturalWidth, photo.naturalHeight) > 320;
+      }
+    }, true);
+    header.append(hint);
+  }
 
   const info = el("dl", "own-riding");
   for (const [symbol, label, value] of ridingInfo(person)) {
@@ -4038,7 +4067,8 @@ function updateHome(data) {
   if (!previewMode) {
     try {
       const stored = JSON.parse(localStorage.getItem(OWN_PHOTO_CACHE));
-      if (stored && (!data.profile || data.profile.media !== "photo" || stored.key !== mediaKey(data.profile))) {
+      if (stored && (stored.revision !== OWN_PHOTO_REVISION || !data.profile
+                     || data.profile.media !== "photo" || stored.key !== mediaKey(data.profile))) {
         localStorage.removeItem(OWN_PHOTO_CACHE);
       }
     } catch { /* Storage is optional. */ }
@@ -4186,7 +4216,7 @@ async function act(action, person, extra = {}) {
   }
 }
 
-async function editOwn() {
+async function editOwn({step} = {}) {
   if (loading) return;
   stopRefresh();
   editing = true;
@@ -4201,7 +4231,7 @@ async function editOwn() {
   $("until").value = seasonSelected ? "" : person.until;
   syncDateChoices();
   updateFieldErrors();
-  showStep(person.until < home.today ? 2 : 1);
+  showStep(step ?? (person.until < home.today ? 2 : 1));
   if (!person.media) return;
   const isImage = person.media === "photo";
   $("media-preview").hidden = false;

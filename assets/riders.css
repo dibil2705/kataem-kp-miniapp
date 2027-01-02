@@ -180,6 +180,8 @@
   background: #202125;
 }
 #home .own-edit svg { width: 16px; height: 16px; }
+.own-photo-hint { margin: 8px 0 0; }
+.own-photo-hint .text-button { padding: 6px; color: var(--accent-text); }
 .own-riding {
   margin: 18px 0 0;
   border-radius: 21px;
@@ -361,6 +363,7 @@
 .rejected-open { background: transparent; border: 0; padding: 0; text-align: left; }
 .rejected-back { margin-bottom: 12px; padding-inline: 16px; }
 .video-retry { position: absolute; z-index: 1; bottom: 60px; left: 50%; transform: translateX(-50%); padding-inline: 16px; background: #000c; }
+.photo-retry { position: absolute; z-index: 1; bottom: 14px; left: 50%; transform: translateX(-50%); padding-inline: 16px; background: #000c; }
 .filters + .portrait { height: clamp(195px, 29dvh, 300px); }
 .filters + .portrait img { object-position: center 14%; }
 .meeting-row {
