@@ -6,7 +6,7 @@ const telegram = window.Telegram?.WebApp;
 const initData = telegram?.initData || "";
 const teamStartToken = /^jointeam_([0-9a-f]{32})$/.exec(new URLSearchParams(initData).get("start_param") || "")?.[1];
 const isTelegram = Boolean(initData);
-const MINI_APP_LINK = "https://t.me/TheStokerBot/app?startapp=test&mode=fullscreen";
+const MINI_APP_LINK = "https://t.me/Stoker_tg_bot/app?startapp=test&mode=fullscreen";
 const primaryApiBase = window.MINI_APP_API_BASE || "";
 let fallbackApiBase = window.MINI_APP_API_FALLBACK || "";
 let activeApiBase = primaryApiBase;
