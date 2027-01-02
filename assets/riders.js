@@ -279,7 +279,7 @@ async function loadAsset(person, size = "full") {
   if (size === "full" && person.media === "video" && nativeVideo(person)) {
     return apiUrl("video/" + person.video_ticket).toString();
   }
-  const inline = jpegPreview(size === "avatar" ? person.avatar : size === "thumb" ? person.preview : null);
+  const inline = jpegPreview(size === "avatar" ? (person.avatar || person.preview) : size === "thumb" ? person.preview : null);
   if (inline) return inline;
   const saved = cachedOwnPhoto(person);
   if (saved) return saved;
@@ -435,7 +435,7 @@ function portrait(person, small = false, previewOnly = false) {
     if (small) frame.replaceChildren(asset);
     else frame.prepend(asset);
   };
-  const initial = !video && (jpegPreview(small ? person.avatar : person.preview)
+  const initial = !video && (jpegPreview(small ? (person.avatar || person.preview) : person.preview)
     || mediaCache.get(mediaKey(person, small ? "avatar" : "thumb"))?.url);
   if (initial) {
     asset.src = initial;
