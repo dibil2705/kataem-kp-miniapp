@@ -526,8 +526,41 @@ function showInvite() {
       copy.hidden = true;
     }
   });
+  const actions = el("div", "invite-actions");
+  actions.append(copy, button("Показать QR-код приглашения", "choice invite-qr-button", showInviteQR, "qr"));
   showSheet("Пригласить друзей", el("p", "sheet-caption",
-    "Когда друг создаст анкету по ссылке, он получит запрос в друзья."), send, copy);
+    "Когда друг создаст анкету по ссылке, он получит запрос в друзья."), send, actions);
+}
+
+function showInviteQR() {
+  const panel = el("div", "invite-qr");
+  const status = el("p", "sheet-caption");
+  status.setAttribute("role", "status");
+  const code = el("img", "invite-qr-image");
+  code.alt = "QR-код с приглашением в Stoker";
+  code.hidden = true;
+  const retry = button("Повторить", "choice", load);
+  retry.hidden = true;
+  panel.append(code, status, retry);
+  showSheet("QR-приглашение", button("← Назад", "text-button picker-back", backSheet), panel);
+  void load();
+
+  async function load() {
+    retry.hidden = true;
+    status.textContent = "Готовим QR-код…";
+    try {
+      const {png} = await withDeadline(null, 8000, signal => requestAPI("invite/qr", {signal}));
+      if (!panel.isConnected || !sheet.open) return;
+      if (!png) throw new Error("Missing QR image");
+      code.src = "data:image/png;base64," + png;
+      code.hidden = false;
+      status.textContent = "Попроси друга отсканировать код камерой телефона.";
+    } catch {
+      if (!panel.isConnected || !sheet.open) return;
+      status.textContent = "Не удалось загрузить QR-код.";
+      retry.hidden = false;
+    }
+  }
 }
 
 async function shareInvite(link, control) {

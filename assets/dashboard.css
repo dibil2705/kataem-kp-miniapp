@@ -469,6 +469,27 @@
   border: 1px solid #333;
   border-radius: 50%;
 }
+.invite-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 48px;
+  gap: 8px;
+}
+.invite-qr-button { color: var(--accent-text); }
+.invite-qr {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  text-align: center;
+}
+.invite-qr-image {
+  display: block;
+  width: min(244px, 100%);
+  aspect-ratio: 1;
+  image-rendering: pixelated;
+  border-radius: 12px;
+  background: white;
+}
+
 .invite-link {
   width: 100%;
   padding: 10px;
