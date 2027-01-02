@@ -788,8 +788,8 @@ button.meeting-link { border: 0; padding: 0; background: transparent; color: inh
   height: clamp(280px, 58vh, 640px);
   height: clamp(min(82vw, 350px), 100dvh - var(--header-height) - var(--nav-height) - 160px, 660px);
   background:
-    linear-gradient(#000, #020910ab 15%, #07172724 36%, transparent 52%, #01070f40 62%, #000c 80%, #000 99%),
-    url("hero.webp") 50% 66% / cover;
+    linear-gradient(#000, #120c07a8 13%, #130b061a 30%, transparent 48%, #10090638 61%, #000c 79%, #000 99%),
+    url("dashboard-hero.webp") 50% 28% / cover;
 }
 @media (min-width: 500px) {
   .dashboard-scene { border-radius: 0 0 26px 26px; }
@@ -809,7 +809,7 @@ button.meeting-link { border: 0; padding: 0; background: transparent; color: inh
   padding: 0;
   border: 1px solid #ffffff36;
   border-radius: 50%;
-  background: #10161eb3;
+  background: #19130fb3;
   color: #fff;
 }
 .dashboard-avatar .avatar { width: 100%; height: 100%; border: 0; }
@@ -909,6 +909,7 @@ button.meeting-link { border: 0; padding: 0; background: transparent; color: inh
 @media (max-height: 680px) {
   .dashboard-scene {
     height: clamp(224px, 100dvh - var(--header-height) - var(--nav-height) - 132px, 460px);
+    background-position: center, 50% 20%;
   }
   .dashboard-hero { padding-block: 0 14px; }
   .dashboard-routes { gap: 8px; }
